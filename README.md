@@ -103,13 +103,15 @@ persistent upgrade operation.
 | Selected workspace | Host bind mount | Project files and agent changes |
 | `config/` | Host bind mount | Global OpenCode configuration and TUI settings |
 | `opencode_data` | Docker named volume | Sessions, conversation history, and auth state |
+| `opencode_state` | Docker named volume | OpenCode and Bun runtime state |
 | `opencode_cache` | Docker named volume | Plugin downloads and OpenCode cache data |
 | `oc-box:local` | Docker image | OpenCode and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
 Stopping a session does not remove the image or named volumes. The normal
 Compose project name prefixes the volume names, such as
-`<project>_opencode_data` and `<project>_opencode_cache`.
+`<project>_opencode_data`, `<project>_opencode_state`, and
+`<project>_opencode_cache`.
 
 To remove the persistent OpenCode state and authenticate again:
 
@@ -140,6 +142,7 @@ The company CA is installed while building the image. After changing
 Run the launcher tests and shell checks without a Docker daemon:
 
 ```bash
+bash tests/test_runtime_paths.sh
 bash tests/test_oc.sh
 bash -n oc tests/test_oc.sh
 ```

@@ -43,6 +43,8 @@ x-opencode-base: &opencode-base
     # Sessions, conversation history, and provider auth tokens survive
     # disposable containers without cluttering the repo.
     - opencode_data:/home/node/.local/share/opencode
+    # OpenCode and Bun state survive disposable runs.
+    - opencode_state:/home/node/.local/state
     # Plugin downloads and other OpenCode cache data survive disposable runs.
     - opencode_cache:/home/node/.cache/opencode
 
@@ -55,6 +57,7 @@ x-opencode-base: &opencode-base
     HOME: /home/node
     XDG_CONFIG_HOME: /home/node/.config
     XDG_DATA_HOME: /home/node/.local/share
+    XDG_STATE_HOME: /home/node/.local/state
     XDG_CACHE_HOME: /home/node/.cache
     OPENCODE_CONFIG_DIR: /home/node/.config/opencode
     # Tell uv to use /opt/venv so it never touches the host's .venv.
@@ -77,5 +80,7 @@ services:
 volumes:
   opencode_data:
     # Named volume - lives in Docker's storage area, not in your repo.
+  opencode_state:
+    # Persistent OpenCode and Bun state.
   opencode_cache:
     # Separate cache volume so runtime downloads survive disposable sessions.

@@ -20,7 +20,9 @@ RUN apt-get update \
     && ln -s /root/.local/bin/uv /usr/local/bin/uv \
     && ln -s /root/.local/bin/uvx /usr/local/bin/uvx \
     && mkdir -p /opt/venv \
-    && chown -R node:node /opt/venv
+    && chown -R node:node /opt/venv \
+    && mkdir -p /home/node/.config/opencode /home/node/.local/state /home/node/.local/share/opencode /home/node/.cache/opencode \
+    && chown -R node:node /home/node/.config /home/node/.local /home/node/.cache
 
 # Tell uv to create/use the venv at /opt/venv instead of .venv in the project dir
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv

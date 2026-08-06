@@ -14,7 +14,7 @@ documented clearly.
 
 - Make one arbitrary host directory the default unit of sharing.
 - Keep OpenCode configuration editable from the repository.
-- Preserve sessions, authentication, and OpenCode caches across disposable runs.
+- Preserve sessions, authentication, runtime state, and OpenCode caches across disposable runs.
 - Make OpenCode upgrades an explicit, one-time image rebuild.
 - Make daily TUI and web usage short and predictable.
 - Avoid exposing the web service beyond localhost by default.
@@ -37,9 +37,9 @@ version.
 
 Compose mounts `${WORKSPACE:-./workspace}` at `/workspace`, the repository
 `config/` directory at the non-root user's OpenCode config directory, and named
-volumes for OpenCode data and cache. The workspace mount is the only host source
-tree containing project files exposed to the agent by default. The web port
-binds to `127.0.0.1` on the host.
+volumes for OpenCode state, data, and cache. The workspace mount is the only host
+source tree containing project files exposed to the agent by default. The web
+port binds to `127.0.0.1` on the host.
 
 ## User Interface
 
