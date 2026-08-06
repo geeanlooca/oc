@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+TEMP_DIR="$(mktemp -d)"
+FAKE_BIN="$TEMP_DIR/bin"
+FAKE_LOG="$TEMP_DIR/docker.log"
+WORKSPACE="$TEMP_DIR/workspace"
+mkdir -p "$FAKE_BIN" "$WORKSPACE"
+trap 'rm -rf "$TEMP_DIR"' EXIT
+
+cat > "$FAKE_BIN/docker" <<'FAKE_DOCKER'
+#!/usr/bin/env bash
+set -euo pipefail
+{
+    printf 'WORKSPACE=%s\n' "${WORKSPACE-}"
+    printf 'ARG=%s\n' "$@"
+} > "$FAKE_DOCKER_LOG"
+FAKE_DOCKER
+chmod +x "$FAKE_BIN/docker"
+
+assert_arg() {
+    local expected="$1"
+    if ! grep -Fxq "$expected" "$FAKE_LOG"; then
+        printf 'missing argument: %s\n' "$expected" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
+run_oc() {
+    : > "$FAKE_LOG"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
+}
+
+run_oc run "$WORKSPACE" opencode run "hello"
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=compose"
+assert_arg "ARG=run"
+assert_arg "ARG=--rm"
+assert_arg "ARG=opencode"
+assert_arg "ARG=opencode"
+assert_arg "ARG=run"
+assert_arg "ARG=hello"
+
+run_oc web "$WORKSPACE"
+assert_arg "ARG=--service-ports"
+assert_arg "ARG=opencode-web"
+
+run_oc update 1.2.3
+assert_arg "ARG=build"
+assert_arg "ARG=--pull"
+assert_arg "ARG=--no-cache"
+assert_arg "ARG=OPENCODE_VERSION=1.2.3"
+
+run_oc version
+assert_arg "ARG=--no-deps"
+assert_arg "ARG=opencode"
+assert_arg "ARG=--version"
+
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" run "$TEMP_DIR/missing"; then
+    printf 'missing workspace was accepted\n' >&2
+    exit 1
+fi
+if [[ -e "$FAKE_LOG" ]]; then
+    printf 'docker was invoked for a missing workspace\n' >&2
+    exit 1
+fi
+
+printf 'launcher tests passed\n'

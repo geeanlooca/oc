@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+workspace/*
+!workspace/.gitkeep
+.DS_Store

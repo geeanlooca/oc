@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+COMPOSE=(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml")
+
+usage() {
+    cat >&2 <<'USAGE'
+Usage:
+  ./oc run [workspace] [opencode arguments...]
+  ./oc web [workspace]
+  ./oc update [version]
+  ./oc version
+
+The workspace defaults to ./workspace relative to this repository. It can also
+be supplied with WORKSPACE=/path/to/project.
+USAGE
+}
+
+resolve_workspace() {
+    local requested="$1"
+
+    if [[ "$requested" != /* ]]; then
+        requested="$ROOT/$requested"
+    fi
+    if [[ ! -d "$requested" ]]; then
+        printf 'Workspace directory does not exist: %s\n' "$requested" >&2
+        return 1
+    fi
+    cd "$requested" && pwd -P
+}
+
+run_service() {
+    local service="$1"
+    shift
+    local workspace_arg="${WORKSPACE:-$ROOT/workspace}"
+
+    if [[ "$#" -gt 0 ]]; then
+        workspace_arg="$1"
+        shift
+    fi
+
+    local resolved_workspace
+    resolved_workspace="$(resolve_workspace "$workspace_arg")"
+    export WORKSPACE="$resolved_workspace"
+
+    if [[ "$service" == opencode-web ]]; then
+        exec "${COMPOSE[@]}" run --rm --service-ports "$service" "$@"
+    fi
+    exec "${COMPOSE[@]}" run --rm "$service" "$@"
+}
+
+command="${1:-run}"
+case "$command" in
+    run)
+        shift
+        run_service opencode "$@"
+        ;;
+    web)
+        shift
+        run_service opencode-web "$@"
+        ;;
+    update)
+        if [[ "$#" -gt 2 ]]; then
+            usage
+            exit 2
+        fi
+        if [[ "$#" -eq 2 ]]; then
+            exec "${COMPOSE[@]}" build --pull --no-cache \
+                --build-arg "OPENCODE_VERSION=$2"
+        fi
+        exec "${COMPOSE[@]}" build --pull --no-cache
+        ;;
+    version)
+        if [[ "$#" -gt 1 ]]; then
+            usage
+            exit 2
+        fi
+        resolved_workspace="$(resolve_workspace "${WORKSPACE:-$ROOT/workspace}")"
+        export WORKSPACE="$resolved_workspace"
+        exec "${COMPOSE[@]}" run --rm --no-deps opencode opencode --version
+        ;;
+    help|-h|--help)
+        usage >&1
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac

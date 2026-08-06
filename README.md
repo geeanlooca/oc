@@ -1,93 +1,153 @@
-# oc
+# Dockerized OpenCode
 
+This repository runs [OpenCode](https://opencode.ai/) in a container while
+sharing one selected project directory with it. The container does not receive
+access to the host filesystem outside the selected workspace and this wrapper's
+configuration.
 
+## Requirements
 
-## Getting started
+- Docker Engine or Docker Desktop with Docker Compose v2
+- A provider API key, either in `.env` or supplied through the environment
+- A project directory to share with OpenCode
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Setup
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+Create the local environment file and build the image once:
 
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+```bash
+cp .env.example .env
+./oc update
 ```
-cd existing_repo
-git remote add origin https://gitlab.example.local/gianluca.marcon/oc.git
-git branch -M main
-git push -uf origin main
+
+Add provider credentials to `.env`. The file is ignored by Git and must never be
+committed.
+
+## Daily Use
+
+Start the terminal UI for one project:
+
+```bash
+./oc run /absolute/path/to/project
 ```
 
-## Integrate with your tools
+The default workspace is `./workspace` in this repository:
 
-* [Set up project integrations](https://gitlab.example.local/gianluca.marcon/oc/-/settings/integrations)
+```bash
+./oc run
+```
 
-## Collaborate with your team
+Relative workspace paths are resolved from this repository. The environment
+form is useful for scripts:
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+```bash
+WORKSPACE=../project ./oc run
+```
 
-## Test and Deploy
+Run a one-shot prompt:
 
-Use the built-in continuous integration in GitLab.
+```bash
+./oc run /absolute/path/to/project opencode run "add tests for the parser"
+```
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+Start the web UI at <http://127.0.0.1:4096>:
 
-***
+```bash
+./oc web /absolute/path/to/project
+```
 
-# Editing this README
+The web port is bound to localhost only. Change it with
+`OPENCODE_WEB_PORT=4097` in `.env`.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Check the installed version:
 
-## Suggestions for a good README
+```bash
+./oc version
+```
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Upgrading OpenCode
 
-## Name
-Choose a self-explaining name for your project.
+OpenCode is installed into the Docker image, not into the disposable session
+container. Normal `run` and `web` commands reuse the existing image and do not
+upgrade or rebuild OpenCode.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Upgrade explicitly when you want to change versions:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```bash
+./oc update
+```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+This performs a fresh image rebuild with `--pull --no-cache` and installs the
+version selected by `OPENCODE_VERSION`. To pin an exact release, set it in
+`.env`:
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```dotenv
+OPENCODE_VERSION=1.2.3
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Then run `./oc update`. A one-off exact version can also be supplied directly:
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+```bash
+./oc update 1.2.3
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Do not run an OpenCode self-updater inside a normal session and expect it to
+survive. `docker compose run --rm` removes that container after the session;
+the next session starts from the image again. Rebuilding the image is the
+persistent upgrade operation.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+## What Persists
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+| Location | Persistence | Purpose |
+| --- | --- | --- |
+| Selected workspace | Host bind mount | Project files and agent changes |
+| `config/` | Host bind mount | Global OpenCode configuration and TUI settings |
+| `opencode_data` | Docker named volume | Sessions, conversation history, and auth state |
+| `opencode_cache` | Docker named volume | Plugin downloads and OpenCode cache data |
+| `oc-box:local` | Docker image | OpenCode and system tools |
+| Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+Stopping a session does not remove the image or named volumes. The normal
+Compose project name prefixes the volume names, such as
+`<project>_opencode_data` and `<project>_opencode_cache`.
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+To remove the persistent OpenCode state and authenticate again:
 
-## License
-For open source projects, say how it is licensed.
+```bash
+docker compose down -v
+```
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+This is destructive. It removes both named volumes, but it does not remove the
+host workspace or `config/` files.
+
+## Container Boundary
+
+Only the selected workspace is mounted at `/workspace`. The repository itself
+is not mounted there unless you explicitly choose it as `WORKSPACE`. The global
+configuration is mounted separately at `/home/node/.config/opencode`.
+
+The application runs as the non-root `node` user, drops Linux capabilities, and
+uses `no-new-privileges`. On Linux, the selected host directory must be writable
+by UID 1000, the default UID of the image's `node` user. Docker Desktop usually
+handles this mapping automatically; on native Linux, adjust the directory
+ownership or permissions if writes are denied.
+
+The company CA is installed while building the image. After changing
+`exampleCA.crt`, run `./oc update` so the system certificate bundle is rebuilt.
+
+## Verification
+
+Run the launcher tests and shell checks without a Docker daemon:
+
+```bash
+bash tests/test_oc.sh
+bash -n oc tests/test_oc.sh
+```
+
+With Docker available, validate the rendered Compose file and image:
+
+```bash
+docker compose config
+./oc update
+./oc version
+```

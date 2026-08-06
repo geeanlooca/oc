@@ -1,0 +1,81 @@
+# oc-box/docker-compose.yml
+# Run opencode in an isolated container with persistent config and a
+# controlled workspace selected at launch time.
+#
+# USAGE
+#   Start a session:          ./oc run /path/to/project
+#   One-shot prompt:          ./oc run /path/to/project opencode run "add tests"
+#   Start the web UI:         ./oc web /path/to/project
+#
+# SETUP
+#   1. Setup .env and fill in your API key(s).
+#   2. Point WORKSPACE at the directory you want to share.
+#   3. Optionally edit ./config/opencode.json to set your preferred model,
+#      MCP servers, permissions, etc. It is mounted as the global config.
+x-opencode-base: &opencode-base
+  image: oc-box:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      OPENCODE_VERSION: ${OPENCODE_VERSION:-latest}
+
+  working_dir: /workspace
+  user: node
+  init: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+  volumes:
+    # Default: the ./workspace/ folder next to this file.
+    # Override at runtime: WORKSPACE=/path/to/dir ./oc run
+    - type: bind
+      source: ${WORKSPACE:-./workspace}
+      target: /workspace
+
+    # Config (editable from host).
+    - type: bind
+      source: ./config
+      target: /home/node/.config/opencode
+
+    # Sessions, conversation history, and provider auth tokens survive
+    # disposable containers without cluttering the repo.
+    - opencode_data:/home/node/.local/share/opencode
+    # Plugin downloads and other OpenCode cache data survive disposable runs.
+    - opencode_cache:/home/node/.cache/opencode
+
+  env_file:
+    # Create this file from .env.example. Never commit it.
+    - path: .env
+      required: false
+
+  environment:
+    HOME: /home/node
+    XDG_CONFIG_HOME: /home/node/.config
+    XDG_DATA_HOME: /home/node/.local/share
+    XDG_CACHE_HOME: /home/node/.cache
+    OPENCODE_CONFIG_DIR: /home/node/.config/opencode
+    # Tell uv to use /opt/venv so it never touches the host's .venv.
+    UV_PROJECT_ENVIRONMENT: /opt/venv
+    NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+
+services:
+  opencode:
+    <<: *opencode-base
+    stdin_open: true
+    tty: true
+    command: opencode
+
+  opencode-web:
+    <<: *opencode-base
+    ports:
+      - "127.0.0.1:${OPENCODE_WEB_PORT:-4096}:4096"
+    command: opencode web --port 4096 --hostname 0.0.0.0
+
+volumes:
+  opencode_data:
+    # Named volume - lives in Docker's storage area, not in your repo.
+  opencode_cache:
+    # Separate cache volume so runtime downloads survive disposable sessions.
