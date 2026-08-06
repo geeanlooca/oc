@@ -1,0 +1,47 @@
+# oc-box/Dockerfile
+# Extends the Node image with opencode pre-installed and the company CA trusted.
+# Build:   docker compose build
+# Rebuild with a newer opencode:  docker compose build --no-cache
+
+FROM node:lts-trixie
+
+# Install system deps:
+#   ca-certificates - needed for update-ca-certificates
+#   git             - opencode uses it for file watching and context
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+        python3 \
+        python3-pip \
+        pipx \
+    && rm -rf /var/lib/apt/lists/* \
+    && pipx install uv \
+    && ln -s /root/.local/bin/uv /usr/local/bin/uv \
+    && ln -s /root/.local/bin/uvx /usr/local/bin/uvx \
+    && mkdir -p /opt/venv \
+    && chown -R node:node /opt/venv
+
+# Tell uv to create/use the venv at /opt/venv instead of .venv in the project dir
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+
+# Ensure uv and the venv itself are on PATH for the non-root runtime user.
+ENV PATH="/usr/local/bin:/opt/venv/bin:$PATH"
+
+# Trust the company CA at build time so every subsequent RUN also trusts it.
+# The COPY requires this file; the build fails if it is absent.
+COPY exampleCA.crt /usr/local/share/ca-certificates/company.crt
+RUN update-ca-certificates
+
+# Install opencode globally; pinning the version makes builds reproducible.
+# Find the latest version at https://github.com/anomalyco/opencode/releases
+# Or use @latest to always pull the newest (less reproducible but lower maintenance).
+ARG OPENCODE_VERSION=latest
+RUN npm install -g opencode-ai@${OPENCODE_VERSION}
+RUN npm install -g @fission-ai/openspec@latest
+LABEL org.opencontainers.image.title="oc-box" \
+      org.opencontainers.image.version="${OPENCODE_VERSION}"
+
+WORKDIR /workspace
+ENV HOME=/home/node
+USER node
