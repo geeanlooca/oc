@@ -7,6 +7,8 @@ FAKE_BIN="$TEMP_DIR/bin"
 FAKE_LOG="$TEMP_DIR/docker.log"
 WORKSPACE="$TEMP_DIR/workspace"
 mkdir -p "$FAKE_BIN" "$WORKSPACE"
+SYMLINK="$TEMP_DIR/oc"
+ln -s "$ROOT/oc" "$SYMLINK"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
 cat > "$FAKE_BIN/docker" <<'FAKE_DOCKER'
@@ -33,6 +35,14 @@ run_oc() {
     FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
 }
 
+run_linked_oc_from_workspace() {
+    : > "$FAKE_LOG"
+    (
+        cd "$WORKSPACE"
+        FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$SYMLINK" "$@"
+    )
+}
+
 run_oc run "$WORKSPACE" opencode run "hello"
 assert_arg "WORKSPACE=$WORKSPACE"
 assert_arg "ARG=compose"
@@ -57,6 +67,11 @@ run_oc version
 assert_arg "ARG=--no-deps"
 assert_arg "ARG=opencode"
 assert_arg "ARG=--version"
+
+run_linked_oc_from_workspace run .
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=$ROOT/docker-compose.yml"
+assert_arg "ARG=$ROOT"
 
 rm -f "$FAKE_LOG"
 if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" run "$TEMP_DIR/missing"; then

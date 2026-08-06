@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_PATH" ]]; do
+    SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    if [[ "$SCRIPT_PATH" != /* ]]; then
+        SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
+    fi
+done
+ROOT="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
 COMPOSE=(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml")
 
 usage() {
@@ -12,8 +20,9 @@ Usage:
   ./oc update [version]
   ./oc version
 
-The workspace defaults to ./workspace relative to this repository. It can also
-be supplied with WORKSPACE=/path/to/project.
+The workspace defaults to ./workspace relative to this repository. Explicit
+relative paths are resolved from the current directory. WORKSPACE can also be
+used to supply /path/to/project.
 USAGE
 }
 
@@ -21,7 +30,7 @@ resolve_workspace() {
     local requested="$1"
 
     if [[ "$requested" != /* ]]; then
-        requested="$ROOT/$requested"
+        requested="$PWD/$requested"
     fi
     if [[ ! -d "$requested" ]]; then
         printf 'Workspace directory does not exist: %s\n' "$requested" >&2

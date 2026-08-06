@@ -37,8 +37,8 @@ The default workspace is `./workspace` in this repository:
 ./oc run
 ```
 
-Relative workspace paths are resolved from this repository. The environment
-form is useful for scripts:
+Explicit relative workspace paths are resolved from the current directory. The
+environment form is useful for scripts:
 
 ```bash
 WORKSPACE=../project ./oc run
