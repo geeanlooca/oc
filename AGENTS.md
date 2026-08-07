@@ -1,0 +1,70 @@
+# Agent Instructions
+
+## Repository Overview
+
+This repository runs OpenCode in Docker while exposing one selected project
+directory to the container.
+
+- `oc` is the Bash launcher and the preferred entry point for local commands.
+- `Dockerfile` builds the image containing OpenCode and system tools.
+- `docker-compose.yml` defines the disposable services and persistent volumes.
+- `config/` contains host-persistent OpenCode configuration and plugins.
+- `tests/` contains shell-based launcher and runtime-path checks.
+- `docs/` contains design and implementation records.
+- `workspace/` is the safe, empty default workspace; its contents are ignored.
+
+Read `README.md` for the complete user-facing setup, lifecycle, persistence,
+upgrade, and troubleshooting guidance.
+
+## Operating Rules
+
+- Mount only the explicitly selected workspace. Do not broaden the workspace
+  bind mount to the repository or the host filesystem.
+- Keep OpenCode configuration under `config/` and runtime data in the named
+  Docker volumes. Session containers are disposable.
+- Keep the web service bound to localhost unless an explicit requirement says
+  otherwise.
+- Treat `.env`, provider credentials, certificates, and other secrets as
+  sensitive. Never commit real credentials or `.env` contents.
+- Preserve the non-root `node` runtime, dropped capabilities, and
+  `no-new-privileges` security settings unless the change requires a reviewed
+  security decision.
+
+## Common Commands
+
+```bash
+cp .env.example .env
+./oc update
+./oc run [workspace]
+./oc web [workspace]
+./oc version
+```
+
+Use `./oc update [version]` for explicit image rebuilds. Normal `run` and `web`
+commands must not rebuild or upgrade OpenCode.
+
+## Validation
+
+Run the relevant checks after changes:
+
+```bash
+bash tests/test_runtime_paths.sh
+bash tests/test_oc.sh
+bash -n oc tests/test_oc.sh tests/test_runtime_paths.sh
+git diff --check
+```
+
+When Docker is available, also run `docker compose config`. For Dockerfile,
+Compose, or image changes, build and run `./oc version` when practical. Do not
+claim Docker checks passed if Docker is unavailable.
+
+## Change Conventions
+
+- Keep changes small and focused. Prefer straightforward Bash and Compose over
+  new abstraction layers.
+- Preserve `oc` support for invocation through a symlink and for relative
+  workspace paths resolved from the caller's current directory.
+- Update tests and `README.md` when command behavior, mounts, persistence, or
+  operational requirements change.
+- Do not edit unrelated worktree changes, and do not commit unless explicitly
+  requested.
