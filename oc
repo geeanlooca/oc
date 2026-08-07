@@ -59,18 +59,17 @@ run_service() {
     exec "${COMPOSE[@]}" run --rm "$service" "$@"
 }
 
-command="${1:-run}"
+if [[ "$#" -eq 0 ]]; then
+    set -- run .
+fi
+command="$1"
 case "$command" in
     run)
-        if [[ "$#" -gt 0 ]]; then
-            shift
-        fi
+        shift
         run_service opencode "$@"
         ;;
     web)
-        if [[ "$#" -gt 0 ]]; then
-            shift
-        fi
+        shift
         run_service opencode-web "$@"
         ;;
     update)
