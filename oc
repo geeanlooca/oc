@@ -20,9 +20,9 @@ Usage:
   ./oc update [version]
   ./oc version
 
-The workspace defaults to ./workspace relative to this repository. Explicit
-relative paths are resolved from the current directory. WORKSPACE can also be
-used to supply /path/to/project.
+The workspace defaults to the current directory. Explicit relative paths are
+resolved from the current directory. WORKSPACE can also be used to supply
+/path/to/project.
 USAGE
 }
 
@@ -42,7 +42,7 @@ resolve_workspace() {
 run_service() {
     local service="$1"
     shift
-    local workspace_arg="${WORKSPACE:-$ROOT/workspace}"
+    local workspace_arg="${WORKSPACE:-$PWD}"
 
     if [[ "$#" -gt 0 ]]; then
         workspace_arg="$1"
@@ -62,11 +62,15 @@ run_service() {
 command="${1:-run}"
 case "$command" in
     run)
-        shift
+        if [[ "$#" -gt 0 ]]; then
+            shift
+        fi
         run_service opencode "$@"
         ;;
     web)
-        shift
+        if [[ "$#" -gt 0 ]]; then
+            shift
+        fi
         run_service opencode-web "$@"
         ;;
     update)
@@ -85,7 +89,7 @@ case "$command" in
             usage
             exit 2
         fi
-        resolved_workspace="$(resolve_workspace "${WORKSPACE:-$ROOT/workspace}")"
+        resolved_workspace="$(resolve_workspace "${WORKSPACE:-$PWD}")"
         export WORKSPACE="$resolved_workspace"
         exec "${COMPOSE[@]}" run --rm --no-deps opencode opencode --version
         ;;

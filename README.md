@@ -31,14 +31,14 @@ Start the terminal UI for one project:
 ./oc run /absolute/path/to/project
 ```
 
-The default workspace is `./workspace` in this repository:
+The default workspace is the current directory:
 
 ```bash
 ./oc run
 ```
 
 Explicit relative workspace paths are resolved from the current directory. The
-environment form is useful for scripts:
+environment form is useful for scripts or selecting a different project:
 
 ```bash
 WORKSPACE=../project ./oc run

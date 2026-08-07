@@ -43,6 +43,14 @@ run_linked_oc_from_workspace() {
     )
 }
 
+run_linked_oc_without_workspace() {
+    : > "$FAKE_LOG"
+    (
+        cd "$WORKSPACE"
+        FAKE_DOCKER_LOG="$FAKE_LOG" PATH="$FAKE_BIN:$PATH" env -u WORKSPACE "$SYMLINK" "$@"
+    )
+}
+
 run_oc run "$WORKSPACE" opencode run "hello"
 assert_arg "WORKSPACE=$WORKSPACE"
 assert_arg "ARG=compose"
@@ -72,6 +80,9 @@ run_linked_oc_from_workspace run .
 assert_arg "WORKSPACE=$WORKSPACE"
 assert_arg "ARG=$ROOT/docker-compose.yml"
 assert_arg "ARG=$ROOT"
+
+run_linked_oc_without_workspace
+assert_arg "WORKSPACE=$WORKSPACE"
 
 rm -f "$FAKE_LOG"
 if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" run "$TEMP_DIR/missing"; then
