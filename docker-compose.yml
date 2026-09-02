@@ -69,7 +69,7 @@ services:
     <<: *opencode-base
     stdin_open: true
     tty: true
-    command: opencode
+    command: tmux new-session -A -s opencode opencode
 
   opencode-web:
     <<: *opencode-base

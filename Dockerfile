@@ -8,13 +8,19 @@ FROM node:lts-trixie
 # Install system deps:
 #   ca-certificates - needed for update-ca-certificates
 #   git             - opencode uses it for file watching and context
+#   tmux/vim        - terminal session and editor support
+#   ripgrep/fzf     - fast search and fuzzy finding for the editor
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+    fzf \
         git \
         python3 \
         python3-pip \
         pipx \
+    ripgrep \
+    tmux \
+    vim \
     && rm -rf /var/lib/apt/lists/* \
     && pipx install uv \
     && ln -s /root/.local/bin/uv /usr/local/bin/uv \
@@ -30,10 +36,26 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 # Ensure uv and the venv itself are on PATH for the non-root runtime user.
 ENV PATH="/usr/local/bin:/opt/venv/bin:$PATH"
 
+# tmux renders non-ASCII glyphs (logo, icons) as "_" without a UTF-8 locale.
+# C.UTF-8 is built into Debian glibc; no locales package needed.
+ENV LANG=C.UTF-8
+
 # Trust the company CA at build time so every subsequent RUN also trusts it.
 # The COPY requires this file; the build fails if it is absent.
 COPY exampleCA.crt /usr/local/share/ca-certificates/company.crt
 RUN update-ca-certificates
+
+# Install the terminal configuration and plugin managers for the runtime user.
+RUN mkdir -p /home/node/.config/tmux /home/node/.tmux/plugins /home/node/.vim/bundle \
+    && git clone --depth 1 https://github.com/tmux-plugins/tpm.git /home/node/.tmux/plugins/tpm \
+    && git clone --depth 1 https://github.com/VundleVim/Vundle.vim.git /home/node/.vim/bundle/Vundle.vim
+COPY tools/tmux/tmux.conf /home/node/.config/tmux/tmux.conf
+COPY tools/vim/.vimrc /home/node/.vimrc
+RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc \
+    && runuser -u node -- env HOME=/home/node vim -Nu /home/node/.vimrc -n -es \
+    -c 'PluginInstall!' -c 'qa!' \
+    && runuser -u node -- env HOME=/home/node /home/node/.tmux/plugins/tpm/bin/install_plugins \
+    && chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc
 
 # Install opencode globally; pinning the version makes builds reproducible.
 # Find the latest version at https://github.com/anomalyco/opencode/releases

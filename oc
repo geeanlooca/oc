@@ -56,6 +56,9 @@ run_service() {
     if [[ "$service" == opencode-web ]]; then
         exec "${COMPOSE[@]}" run --rm --service-ports "$service" "$@"
     fi
+    if [[ "$service" == opencode ]]; then
+        exec "${COMPOSE[@]}" run --rm "$service" tmux new-session -A -s opencode opencode "$@"
+    fi
     exec "${COMPOSE[@]}" run --rm "$service" "$@"
 }
 

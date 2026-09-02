@@ -137,6 +137,18 @@ ownership or permissions if writes are denied.
 The company CA is installed while building the image. After changing
 `exampleCA.crt`, run `./oc update` so the system certificate bundle is rebuilt.
 
+## Terminal Tools
+
+The image includes tmux, Vim, ripgrep, and fzf. The checked-in tmux and Vim
+configurations are installed together with TPM, Vundle, and their declared
+plugins during the image build. After changing files under `tools/` or changing
+plugin declarations, run `./oc update` to rebuild the image.
+
+Interactive `./oc run` sessions start OpenCode in a tmux session named
+`opencode`. Detaching uses normal tmux key bindings, but the session remains
+inside the disposable Compose container and is removed when the command exits;
+there is intentionally no persistent attach workflow.
+
 ## Verification
 
 Run the launcher tests and shell checks without a Docker daemon:
@@ -153,4 +165,18 @@ With Docker available, validate the rendered Compose file and image:
 docker compose config
 ./oc update
 ./oc version
+```
+
+## Troubleshooting
+
+### Fancy characters render as underscores inside tmux
+
+If the OpenCode logo or other non-ASCII characters show as `_` under
+`./oc run`, the tmux client is running without a UTF-8 locale. The image sets
+`ENV LANG=C.UTF-8` for this; if you still see underscores, rebuild the image
+with `./oc update` so your image picks up that setting. As a one-off
+workaround, run:
+
+```bash
+docker compose run --rm -e LANG=C.UTF-8 opencode tmux new-session -A -s opencode opencode
 ```
