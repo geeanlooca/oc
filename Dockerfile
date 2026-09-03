@@ -5,23 +5,34 @@
 
 FROM node:lts-trixie
 
+ARG FZF_VERSION=0.74.3
+
 # Install system deps:
 #   ca-certificates - needed for update-ca-certificates
 #   git             - opencode uses it for file watching and context
 #   tmux/vim        - terminal session and editor support
-#   ripgrep/fzf     - fast search and fuzzy finding for the editor
+#   ripgrep         - fast search for the editor
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
-    fzf \
         git \
         python3 \
         python3-pip \
         pipx \
     ripgrep \
-    tmux \
-    vim \
+        tmux \
+        vim \
+        wget \
     && rm -rf /var/lib/apt/lists/* \
+    && arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+        amd64) fzf_arch="amd64" ;; \
+        arm64) fzf_arch="arm64" ;; \
+        *) echo "Unsupported fzf architecture: $arch" >&2; exit 1 ;; \
+       esac \
+    && wget -qO /tmp/fzf.tar.gz "https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}/fzf-${FZF_VERSION}-linux_${fzf_arch}.tar.gz" \
+    && tar -xzf /tmp/fzf.tar.gz -C /usr/local/bin fzf \
+    && rm /tmp/fzf.tar.gz \
     && pipx install uv \
     && ln -s /root/.local/bin/uv /usr/local/bin/uv \
     && ln -s /root/.local/bin/uvx /usr/local/bin/uvx \
