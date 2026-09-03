@@ -145,9 +145,10 @@ plugins during the image build. After changing files under `tools/` or changing
 plugin declarations, run `./oc update` to rebuild the image.
 
 Interactive `./oc run` sessions start OpenCode in a tmux session named
-`opencode`. Detaching uses normal tmux key bindings, but the session remains
-inside the disposable Compose container and is removed when the command exits;
-there is intentionally no persistent attach workflow.
+`opencode`. Detaching drops you into a shell in the same container; run
+`tmux new-session -A -s opencode opencode` from that shell to return to
+OpenCode, and `exit` to end the disposable container. There is no persistent
+attach workflow across containers.
 
 ## Verification
 
@@ -180,3 +181,33 @@ workaround, run:
 ```bash
 docker compose run --rm -e LANG=C.UTF-8 opencode tmux new-session -A -s opencode opencode
 ```
+
+### Shift+Enter and Ctrl+Enter submit the prompt instead of inserting a newline
+
+Legacy terminals send the same bytes for Enter and for Shift/Ctrl+Enter, and
+tmux only forwards enhanced key sequences when explicitly enabled. The checked
+in tmux configuration sets `extended-keys on` and
+`terminal-features ',*:extkeys'` for this; rebuild the image with
+`./oc update` so it picks up that change. This also requires a host terminal
+that supports the kitty keyboard protocol or `modifyOtherKeys` (for example
+Ghostty, kitty, Alacritty, iTerm2, or recent Windows Terminal; WezTerm needs
+`config.enable_kitty_keyboard = true`). The `ctrl+j` key inserts a newline in
+any terminal and works as a universal fallback.
+
+### Copying from OpenCode inside tmux does not reach the clipboard
+
+OpenCode copies with the OSC 52 escape sequence, which the host terminal turns
+into a clipboard update. tmux drops application-initiated OSC 52 by default
+because `set-clipboard` defaults to `external`. The checked in tmux
+configuration sets `set-clipboard on` and enables the `clipboard` terminal
+feature so both OpenCode's copy and tmux copy-mode (`y`) reach the host
+clipboard. Rebuild the image with `./oc update` and restart the session so the
+setting applies. Verify inside tmux with:
+
+```bash
+tmux show -s set-clipboard   # expect: on
+printf '\033]52;c;%s\007' "$(printf hello | base64)"  # then paste: hello
+```
+
+The host terminal must support OSC 52 (Windows Terminal does since v1.2;
+VTE-based terminals such as GNOME Terminal do not).

@@ -50,6 +50,8 @@ RUN mkdir -p /home/node/.config/tmux /home/node/.tmux/plugins /home/node/.vim/bu
     && git clone --depth 1 https://github.com/tmux-plugins/tpm.git /home/node/.tmux/plugins/tpm \
     && git clone --depth 1 https://github.com/VundleVim/Vundle.vim.git /home/node/.vim/bundle/Vundle.vim
 COPY tools/tmux/tmux.conf /home/node/.config/tmux/tmux.conf
+COPY tools/tmux/oc-session /usr/local/bin/oc-session
+RUN chmod 0755 /usr/local/bin/oc-session
 COPY tools/vim/.vimrc /home/node/.vimrc
 RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc \
     && runuser -u node -- env HOME=/home/node vim -Nu /home/node/.vimrc -n -es \
