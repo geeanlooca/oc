@@ -4,3 +4,9 @@
 workspace/*
 !workspace/.gitkeep
 .DS_Store
+node_modules/
+package.json
+package-lock.json
+.venv/
+__pycache__/
+*.pyc
