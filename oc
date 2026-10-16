@@ -15,7 +15,7 @@ COMPOSE=(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml
 usage() {
     cat >&2 <<'USAGE'
 Usage:
-  ./oc run [workspace] [opencode arguments...]
+  ./oc run [--tmux|--no-tmux] [workspace] [opencode arguments...]
   ./oc web [workspace]
   ./oc update [version]
   ./oc version
@@ -23,6 +23,10 @@ Usage:
 The workspace defaults to the current directory. Explicit relative paths are
 resolved from the current directory. WORKSPACE can also be used to supply
 /path/to/project.
+
+Interactive run sessions use a tmux session named "opencode" unless $TMUX is
+already set in the caller's environment. Pass --no-tmux to always run OpenCode
+directly, or --tmux to always use the tmux session.
 USAGE
 }
 
@@ -57,7 +61,10 @@ run_service() {
         exec "${COMPOSE[@]}" run --rm --service-ports "$service" "$@"
     fi
     if [[ "$service" == opencode ]]; then
-        exec "${COMPOSE[@]}" run --rm "$service" oc-session "$@"
+        if [[ "${USE_TMUX:-1}" == 1 ]]; then
+            exec "${COMPOSE[@]}" run --rm "$service" oc-session "$@"
+        fi
+        exec "${COMPOSE[@]}" run --rm "$service" opencode "$@"
     fi
     exec "${COMPOSE[@]}" run --rm "$service" "$@"
 }
@@ -69,6 +76,17 @@ command="$1"
 case "$command" in
     run)
         shift
+        USE_TMUX=1
+        if [[ -n "${TMUX:-}" ]]; then
+            USE_TMUX=0
+        fi
+        while [[ "$#" -gt 0 ]]; do
+            case "$1" in
+                --tmux) USE_TMUX=1; shift ;;
+                --no-tmux) USE_TMUX=0; shift ;;
+                *) break ;;
+            esac
+        done
         run_service opencode "$@"
         ;;
     web)

@@ -25,6 +25,11 @@ assert_contains Dockerfile 'VundleVim/Vundle.vim.git'
 assert_contains Dockerfile "-c 'PluginInstall!'"
 assert_contains Dockerfile '/home/node/.tmux/plugins/tpm/bin/install_plugins'
 assert_contains Dockerfile 'chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc'
+assert_contains Dockerfile 'ARG UV_VERSION=latest'
+assert_contains Dockerfile 'PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "$uv_spec"'
+assert_contains Dockerfile 'runuser -u node -- env HOME=/home/node uv --version'
+assert_contains docker-compose.yml 'UV_VERSION: ${UV_VERSION:-latest}'
+assert_contains .env.example 'UV_VERSION=latest'
 assert_contains docker-compose.yml 'XDG_STATE_HOME: /home/node/.local/state'
 assert_contains docker-compose.yml 'opencode_state:/home/node/.local/state'
 

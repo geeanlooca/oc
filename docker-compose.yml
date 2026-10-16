@@ -19,6 +19,7 @@ x-opencode-base: &opencode-base
     dockerfile: Dockerfile
     args:
       OPENCODE_VERSION: ${OPENCODE_VERSION:-latest}
+      UV_VERSION: ${UV_VERSION:-latest}
 
   working_dir: /workspace
   user: node

@@ -30,9 +30,23 @@ assert_arg() {
     fi
 }
 
+assert_not_arg() {
+    local unexpected="$1"
+    if grep -Fxq "$unexpected" "$FAKE_LOG"; then
+        printf 'unexpected argument: %s\n' "$unexpected" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
 run_oc() {
     : > "$FAKE_LOG"
-    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
+}
+
+run_oc_in_tmux() {
+    : > "$FAKE_LOG"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
 }
 
 run_linked_oc_from_workspace() {
@@ -61,6 +75,30 @@ assert_arg "ARG=oc-session"
 assert_arg "ARG=opencode"
 assert_arg "ARG=run"
 assert_arg "ARG=hello"
+
+run_oc run --no-tmux "$WORKSPACE" opencode run "hello"
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=--rm"
+assert_arg "ARG=opencode"
+assert_arg "ARG=run"
+assert_arg "ARG=hello"
+assert_not_arg "ARG=oc-session"
+
+run_oc run --tmux "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_arg "ARG=oc-session"
+
+run_oc_in_tmux run "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_not_arg "ARG=oc-session"
+
+run_oc_in_tmux run --tmux "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_arg "ARG=oc-session"
+
+run_oc_in_tmux run --no-tmux "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_not_arg "ARG=oc-session"
 
 run_oc web "$WORKSPACE"
 assert_arg "ARG=--service-ports"

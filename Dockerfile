@@ -6,6 +6,7 @@
 FROM node:lts-trixie
 
 ARG FZF_VERSION=0.74.3
+ARG UV_VERSION=latest
 
 # Install system deps:
 #   ca-certificates - needed for update-ca-certificates
@@ -33,9 +34,8 @@ RUN apt-get update \
     && wget -qO /tmp/fzf.tar.gz "https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}/fzf-${FZF_VERSION}-linux_${fzf_arch}.tar.gz" \
     && tar -xzf /tmp/fzf.tar.gz -C /usr/local/bin fzf \
     && rm /tmp/fzf.tar.gz \
-    && pipx install uv \
-    && ln -s /root/.local/bin/uv /usr/local/bin/uv \
-    && ln -s /root/.local/bin/uvx /usr/local/bin/uvx \
+    && if [ -z "$UV_VERSION" ] || [ "$UV_VERSION" = "latest" ]; then uv_spec=uv; else uv_spec="uv==$UV_VERSION"; fi \
+    && PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "$uv_spec" \
     && mkdir -p /opt/venv \
     && chown -R node:node /opt/venv \
     && mkdir -p /home/node/.config/opencode /home/node/.local/state /home/node/.local/share/opencode /home/node/.cache/opencode \
@@ -46,6 +46,9 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 
 # Ensure uv and the venv itself are on PATH for the non-root runtime user.
 ENV PATH="/usr/local/bin:/opt/venv/bin:$PATH"
+
+# pipx installs uv outside /root so the non-root runtime user can execute it.
+RUN runuser -u node -- env HOME=/home/node uv --version
 
 # tmux renders non-ASCII glyphs (logo, icons) as "_" without a UTF-8 locale.
 # C.UTF-8 is built into Debian glibc; no locales package needed.

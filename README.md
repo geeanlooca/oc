@@ -50,6 +50,13 @@ Run a one-shot prompt:
 ./oc run /absolute/path/to/project opencode run "add tests for the parser"
 ```
 
+Run without the container's tmux session (useful when you are already inside a
+tmux session and want to avoid nesting):
+
+```bash
+./oc run --no-tmux /absolute/path/to/project
+```
+
 Start the web UI at <http://127.0.0.1:4096>:
 
 ```bash
@@ -65,11 +72,11 @@ Check the installed version:
 ./oc version
 ```
 
-## Upgrading OpenCode
+## Upgrading OpenCode and uv
 
-OpenCode is installed into the Docker image, not into the disposable session
-container. Normal `run` and `web` commands reuse the existing image and do not
-upgrade or rebuild OpenCode.
+OpenCode and uv are installed into the Docker image, not into the disposable
+session container. Normal `run` and `web` commands reuse the existing image and
+do not upgrade or rebuild either tool.
 
 Upgrade explicitly when you want to change versions:
 
@@ -78,23 +85,32 @@ Upgrade explicitly when you want to change versions:
 ```
 
 This performs a fresh image rebuild with `--pull --no-cache` and installs the
-version selected by `OPENCODE_VERSION`. To pin an exact release, set it in
-`.env`:
+versions selected by `OPENCODE_VERSION` and `UV_VERSION`. Both default to
+`latest`, so a plain `./oc update` refreshes each tool to its newest release.
+To pin an exact release, set it in `.env`:
 
 ```dotenv
 OPENCODE_VERSION=1.2.3
+UV_VERSION=0.8.15
 ```
 
-Then run `./oc update`. A one-off exact version can also be supplied directly:
+Then run `./oc update`. A one-off exact OpenCode version can also be supplied
+directly:
 
 ```bash
 ./oc update 1.2.3
 ```
 
-Do not run an OpenCode self-updater inside a normal session and expect it to
-survive. `docker compose run --rm` removes that container after the session;
-the next session starts from the image again. Rebuilding the image is the
-persistent upgrade operation.
+For a one-off uv version, override it in the environment:
+
+```bash
+UV_VERSION=0.8.15 ./oc update
+```
+
+Do not run an OpenCode self-updater or `pipx upgrade uv` inside a normal
+session and expect it to survive. `docker compose run --rm` removes that
+container after the session; the next session starts from the image again.
+Rebuilding the image is the persistent upgrade operation.
 
 ## What Persists
 
@@ -149,6 +165,12 @@ Interactive `./oc run` sessions start OpenCode in a tmux session named
 `tmux new-session -A -s opencode opencode` from that shell to return to
 OpenCode, and `exit` to end the disposable container. There is no persistent
 attach workflow across containers.
+
+When `$TMUX` is already set in your shell, `./oc run` skips the tmux session and
+runs OpenCode directly, so an existing tmux session is not nested. Use
+`--no-tmux` to always run directly (OpenCode exiting ends the container), or
+`--tmux` to always use the `opencode` session. The flags must precede the
+optional workspace path.
 
 ## Verification
 
