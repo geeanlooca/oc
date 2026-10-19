@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Container command for interactive Pi sessions.
+# Opens (or reattaches to) the "pi" tmux session. When the tmux client exits
+# (detach) or the tmux server dies, fall back to a shell so the disposable
+# container stays alive and the session can be reopened.
+set -u
+
+tmux new-session -A -s pi pi "$@" || true
+cat >&2 <<'HINT'
+
+tmux session ended. From this shell:
+  tmux new-session -A -s pi pi   # reopen Pi
+  exit                           # end the container
+HINT
+exec bash

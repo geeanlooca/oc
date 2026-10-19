@@ -39,7 +39,8 @@ RUN apt-get update \
     && mkdir -p /opt/venv \
     && chown -R node:node /opt/venv \
     && mkdir -p /home/node/.config/opencode /home/node/.local/state /home/node/.local/share/opencode /home/node/.cache/opencode \
-    && chown -R node:node /home/node/.config /home/node/.local /home/node/.cache
+    && mkdir -p /home/node/.pi \
+    && chown -R node:node /home/node/.config /home/node/.local /home/node/.cache /home/node/.pi
 
 # Tell uv to create/use the venv at /opt/venv instead of .venv in the project dir
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv
@@ -66,6 +67,8 @@ RUN mkdir -p /home/node/.config/tmux /home/node/.tmux/plugins /home/node/.vim/bu
 COPY tools/tmux/tmux.conf /home/node/.config/tmux/tmux.conf
 COPY tools/tmux/oc-session /usr/local/bin/oc-session
 RUN chmod 0755 /usr/local/bin/oc-session
+COPY tools/tmux/pi-session /usr/local/bin/pi-session
+RUN chmod 0755 /usr/local/bin/pi-session
 COPY tools/git/git-identity /usr/local/bin/git-identity
 RUN chmod 0755 /usr/local/bin/git-identity
 COPY tools/vim/.vimrc /home/node/.vimrc
@@ -81,6 +84,8 @@ RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim 
 # Pin an exact release (for example 2.0.31) for reproducible rebuilds.
 ARG OPENCODE_VERSION=latest
 RUN npm install -g @opencode/cli@${OPENCODE_VERSION}
+ARG PI_VERSION=latest
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION}
 RUN npm install -g @fission-ai/openspec@latest
 LABEL org.opencontainers.image.title="oc-box" \
       org.opencontainers.image.version="${OPENCODE_VERSION}"

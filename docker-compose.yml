@@ -19,6 +19,7 @@ x-opencode-base: &opencode-base
     dockerfile: Dockerfile
     args:
       OPENCODE_VERSION: ${OPENCODE_VERSION:-latest}
+      PI_VERSION: ${PI_VERSION:-latest}
       UV_VERSION: ${UV_VERSION:-latest}
 
   working_dir: /workspace
@@ -51,6 +52,9 @@ x-opencode-base: &opencode-base
     - opencode_state_v2:/home/node/.local/state
     # Plugin downloads and other OpenCode cache data survive disposable runs.
     - opencode_cache_v2:/home/node/.cache/opencode
+
+    # Pi auth, sessions, settings, and packages. Unused by OpenCode.
+    - pi_data:/home/node/.pi
 
   env_file:
     # Create this file from .env.example. Never commit it.
@@ -89,6 +93,12 @@ services:
     # password that `serve` prints on startup.
     command: opencode serve --hostname 0.0.0.0 --port 4096
 
+  pi:
+    <<: *opencode-base
+    stdin_open: true
+    tty: true
+    command: pi-session
+
 volumes:
   # Current V2 volumes.
   opencode_data_v2:
@@ -97,6 +107,9 @@ volumes:
     # Persistent OpenCode and Bun state for OpenCode V2.
   opencode_cache_v2:
     # Plugin/runtime cache for OpenCode V2.
+
+  # Pi agent state: auth, sessions, settings, and packages.
+  pi_data:
 
   # Legacy V1 volumes. No longer mounted; kept declared so existing V1 data is
   # preserved for rollback. Remove them once you no longer need it.

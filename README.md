@@ -1,8 +1,9 @@
-# Dockerized OpenCode
+# Dockerized Coding Agents
 
-This repository runs [OpenCode](https://opencode.ai/) in a container while
-sharing one selected project directory with it. The image installs OpenCode V2,
-published as the `@opencode/cli` package. The container does not receive
+This repository runs [OpenCode](https://opencode.ai/) and [Pi](https://pi.dev/)
+in containers while sharing one selected project directory with them. The image
+installs OpenCode V2, published as the `@opencode/cli` package, and Pi,
+published as `@earendil-works/pi-coding-agent`. The containers do not receive
 access to the host filesystem outside the selected workspace and this wrapper's
 configuration.
 
@@ -105,11 +106,51 @@ Check the installed version:
 ./oc version
 ```
 
-## Upgrading OpenCode and uv
+## Pi
 
-OpenCode and uv are installed into the Docker image, not into the disposable
-session container. Normal `run` and `web` commands reuse the existing image and
-do not upgrade or rebuild either tool.
+Pi is installed alongside OpenCode and follows the same workspace and container
+rules. It has no web UI; use its terminal UI, print/JSON, RPC, or SDK modes.
+
+Start Pi for one project:
+
+```bash
+./pi run /absolute/path/to/project
+```
+
+The default workspace is the current directory, relative paths resolve from the
+current directory, and `WORKSPACE` works the same as for OpenCode:
+
+```bash
+./pi run
+WORKSPACE=../project ./pi run
+```
+
+Pass Pi arguments after the optional workspace. For example, run a one-shot
+prompt in print mode:
+
+```bash
+./pi run /absolute/path/to/project --print "add tests for the parser"
+```
+
+Interactive `./pi run` sessions use a tmux session named `pi`. Use `--no-tmux`
+to run Pi directly, or `--tmux` to force the session; the flags behave the same
+as for `./oc run`.
+
+Authenticate with `/login` inside Pi, or supply provider API keys in `.env`.
+Pi's auth, sessions, settings, and packages persist in the `pi_data` volume.
+There is no host-mounted Pi configuration directory.
+
+Check the installed version:
+
+```bash
+./pi version
+```
+
+## Upgrading OpenCode, Pi, and uv
+
+OpenCode, Pi, and uv are installed into the Docker image, not into the
+disposable session container. Normal `run` and `web` commands reuse the existing
+image and do not upgrade or rebuild those tools.
 
 Upgrade explicitly when you want to change versions:
 
@@ -118,22 +159,33 @@ Upgrade explicitly when you want to change versions:
 ```
 
 This performs a fresh image rebuild with `--pull --no-cache` and installs the
-versions selected by `OPENCODE_VERSION` and `UV_VERSION`. Both default to
-`latest`, so a plain `./oc update` refreshes each tool to its newest release.
-`OPENCODE_VERSION` pins the `@opencode/cli` (OpenCode V2) release. To pin an
-exact release, set it in `.env`:
+versions selected by `OPENCODE_VERSION`, `PI_VERSION`, and `UV_VERSION`. All
+three default to `latest`, so a plain `./oc update` refreshes each tool to its
+newest release. `OPENCODE_VERSION` pins the `@opencode/cli` (OpenCode V2)
+release, and `PI_VERSION` pins `@earendil-works/pi-coding-agent`. To pin exact
+releases, set them in `.env`:
 
 ```dotenv
 OPENCODE_VERSION=2.0.31
+PI_VERSION=0.85.0
 UV_VERSION=0.8.15
 ```
 
-Then run `./oc update`. A one-off exact OpenCode version can also be supplied
-directly:
+Then run `./oc update` (or `./pi update`; both rebuild the shared image). A
+one-off exact OpenCode version can also be supplied directly:
 
 ```bash
 ./oc update 2.0.31
 ```
+
+A one-off exact Pi version is supplied through the Pi launcher:
+
+```bash
+./pi update 0.85.0
+```
+
+Because OpenCode and Pi share the image, either update command refreshes both
+agents from their configured versions.
 
 For a one-off uv version, override it in the environment:
 
@@ -141,7 +193,7 @@ For a one-off uv version, override it in the environment:
 UV_VERSION=0.8.15 ./oc update
 ```
 
-Do not run an OpenCode self-updater or `pipx upgrade uv` inside a normal
+Do not run an OpenCode or Pi self-updater, or `pipx upgrade uv`, inside a normal
 session and expect it to survive. `docker compose run --rm` removes that
 container after the session; the next session starts from the image again.
 Rebuilding the image is the persistent upgrade operation.
@@ -155,7 +207,8 @@ Rebuilding the image is the persistent upgrade operation.
 | `opencode_data_v2` | Docker named volume | Sessions, conversation history, and auth state |
 | `opencode_state_v2` | Docker named volume | OpenCode and Bun runtime state |
 | `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
-| `oc-box:local` | Docker image | OpenCode and system tools |
+| `pi_data` | Docker named volume | Pi auth, sessions, settings, packages, and cache data |
+| `oc-box:local` | Docker image | OpenCode, Pi, and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
 The `_v2` volumes are used because OpenCode V2 has its own storage format. The
@@ -164,10 +217,10 @@ untouched so V1 data remains available for rollback.
 
 Stopping a session does not remove the image or named volumes. The normal
 Compose project name prefixes the volume names, such as
-`<project>_opencode_data_v2`, `<project>_opencode_state_v2`, and
-`<project>_opencode_cache_v2`.
+`<project>_opencode_data_v2`, `<project>_opencode_state_v2`,
+`<project>_opencode_cache_v2`, and `<project>_pi_data`.
 
-To remove the persistent OpenCode state and authenticate again:
+To remove the persistent OpenCode and Pi state and authenticate again:
 
 ```bash
 docker compose down -v
@@ -180,7 +233,9 @@ volumes, but it does not remove the host workspace or `config/` files.
 
 Only the selected workspace is mounted at `/workspace`. The repository itself
 is not mounted there unless you explicitly choose it as `WORKSPACE`. The global
-configuration is mounted separately at `/home/node/.config/opencode`.
+OpenCode configuration is mounted separately at
+`/home/node/.config/opencode`. Pi has no host-mounted configuration directory;
+its state is kept in the `pi_data` volume.
 
 The application runs as the non-root `node` user, drops Linux capabilities, and
 uses `no-new-privileges`. On Linux, the selected host directory must be writable
@@ -199,16 +254,17 @@ plugins during the image build. After changing files under `tools/` or changing
 plugin declarations, run `./oc update` to rebuild the image.
 
 Interactive `./oc run` sessions start OpenCode in a tmux session named
-`opencode`. Detaching drops you into a shell in the same container; run
-`tmux new-session -A -s opencode opencode` from that shell to return to
-OpenCode, and `exit` to end the disposable container. There is no persistent
-attach workflow across containers.
+`opencode`; `./pi run` uses a session named `pi`. Detaching drops you into a
+shell in the same container; run `tmux new-session -A -s opencode opencode` (or
+`tmux new-session -A -s pi pi`) from that shell to return to the agent, and
+`exit` to end the disposable container. There is no persistent attach workflow
+across containers.
 
-When `$TMUX` is already set in your shell, `./oc run` skips the tmux session and
-runs OpenCode directly, so an existing tmux session is not nested. Use
-`--no-tmux` to always run directly (OpenCode exiting ends the container), or
-`--tmux` to always use the `opencode` session. The flags must precede the
-optional workspace path.
+When `$TMUX` is already set in your shell, `./oc run` and `./pi run` skip the
+tmux session and run the agent directly, so an existing tmux session is not
+nested. Use `--no-tmux` to always run directly (the agent exiting ends the
+container), or `--tmux` to always use the tmux session. The flags must precede
+the optional workspace path.
 
 ## Verification
 
@@ -217,7 +273,8 @@ Run the launcher tests and shell checks without a Docker daemon:
 ```bash
 bash tests/test_runtime_paths.sh
 bash tests/test_oc.sh
-bash -n oc tests/test_oc.sh
+bash tests/test_pi.sh
+bash -n oc pi tests/test_oc.sh tests/test_pi.sh
 ```
 
 With Docker available, validate the rendered Compose file and image:
@@ -226,6 +283,7 @@ With Docker available, validate the rendered Compose file and image:
 docker compose config
 ./oc update
 ./oc version
+./pi version
 ```
 
 ## Troubleshooting
