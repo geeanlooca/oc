@@ -10,6 +10,3 @@ package-lock.json
 .venv/
 __pycache__/
 *.pyc
-
-# OpenCode V2 generated server credentials.
-config/service.json

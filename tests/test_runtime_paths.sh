@@ -12,6 +12,15 @@ assert_contains() {
     fi
 }
 
+assert_not_contains() {
+    local file="$1"
+    local unexpected="$2"
+    if grep -Fq -- "$unexpected" "$ROOT/$file"; then
+        printf '%s must not contain %s\n' "$file" "$unexpected" >&2
+        exit 1
+    fi
+}
+
 assert_contains Dockerfile 'mkdir -p /home/node/.config/opencode /home/node/.local/state /home/node/.local/share/opencode /home/node/.cache/opencode'
 assert_contains Dockerfile 'chown -R node:node /home/node/.config /home/node/.local /home/node/.cache'
 assert_contains Dockerfile 'fzf'
@@ -39,5 +48,11 @@ assert_contains docker-compose.yml 'XDG_STATE_HOME: /home/node/.local/state'
 assert_contains docker-compose.yml 'opencode_state_v2:/home/node/.local/state'
 assert_contains Dockerfile '@opencode/cli@${OPENCODE_VERSION}'
 assert_contains docker-compose.yml 'opencode serve --hostname 0.0.0.0 --port 4096'
+assert_contains config/service.json '"disabled": true'
+assert_not_contains config/service.json '"password"'
+if grep -Fq 'config/service.json' "$ROOT/.gitignore"; then
+    printf 'config/service.json must be tracked, not ignored\n' >&2
+    exit 1
+fi
 
 printf 'runtime path checks passed\n'

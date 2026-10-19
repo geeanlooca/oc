@@ -24,6 +24,14 @@ cp .env.example .env
 Add provider credentials to `.env`. The file is ignored by Git and must never be
 committed.
 
+### Multiple containers
+
+Each session container starts its own private OpenCode server. The checked-in
+`config/service.json` disables OpenCode V2's shared background service because
+every container mounts the same runtime-state volume. Sharing the service
+registration makes concurrent containers restart one another. Do not re-enable
+the shared service while multiple containers may run.
+
 ### Git identity
 
 Automatic commits need an author identity. Set it in `.env`:
@@ -143,7 +151,7 @@ Rebuilding the image is the persistent upgrade operation.
 | Location | Persistence | Purpose |
 | --- | --- | --- |
 | Selected workspace | Host bind mount | Project files and agent changes |
-| `config/` | Host bind mount | Global OpenCode configuration and TUI settings |
+| `config/` | Host bind mount | Global OpenCode configuration, TUI settings, and service mode |
 | `opencode_data_v2` | Docker named volume | Sessions, conversation history, and auth state |
 | `opencode_state_v2` | Docker named volume | OpenCode and Bun runtime state |
 | `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
@@ -221,6 +229,20 @@ docker compose config
 ```
 
 ## Troubleshooting
+
+### OpenCode's background service keeps restarting when two containers are open
+
+OpenCode V2 registers its background service in
+`~/.local/state/opencode/service.json`. Because `opencode_state_v2` is shared by
+every container, two containers overwrite the same registration even though each
+service listens on its own container loopback interface. Each service sees its
+registration replaced, shuts down, and is restarted by its client, producing a
+roughly five-second restart loop. The container itself stays running.
+
+The checked-in `config/service.json` sets `"disabled": true`, so each container
+runs a private server and never uses the shared registration. Restart existing
+containers after pulling this change. If you re-enable the shared service, do
+not run multiple containers concurrently.
 
 ### Fancy characters render as underscores inside tmux
 
