@@ -10,7 +10,9 @@ project directory to the containers.
 - `pi` is the Bash launcher for Pi and mirrors the `oc` workflow.
 - `Dockerfile` builds the image containing OpenCode, Pi, and system tools.
 - `docker-compose.yml` defines the disposable services and persistent volumes.
-- `config/` contains host-persistent OpenCode configuration and plugins.
+- `config/opencode/` contains host-persistent OpenCode configuration and
+  plugins; `config/pi/` contains Pi configuration; `config/skills/` is the
+  shared Agent Skills library.
 - `tests/` contains shell-based launcher and runtime-path checks.
 - `docs/` contains design and implementation records.
 - `workspace/` is the safe, empty default workspace; its contents are ignored.
@@ -22,7 +24,8 @@ upgrade, and troubleshooting guidance.
 
 - Mount only the explicitly selected workspace. Do not broaden the workspace
   bind mount to the repository or the host filesystem.
-- Keep OpenCode and Pi configuration under `config/` and runtime data
+- Keep OpenCode configuration under `config/opencode/`, Pi configuration under
+  `config/pi/`, and shared Agent Skills under `config/skills/`. Keep runtime data
   (credentials, sessions, installed packages) in the named Docker volumes.
   Session containers are disposable.
 - Keep the web service bound to localhost unless an explicit requirement says

@@ -52,6 +52,9 @@ assert_contains Dockerfile '@opencode/cli@${OPENCODE_VERSION}'
 assert_contains Dockerfile 'ARG PI_VERSION=latest'
 assert_contains Dockerfile '@earendil-works/pi-coding-agent@${PI_VERSION}'
 assert_contains docker-compose.yml 'PI_VERSION: ${PI_VERSION:-latest}'
+assert_contains docker-compose.yml 'source: ./config/opencode'
+assert_contains docker-compose.yml 'target: /home/node/.config/opencode'
+assert_contains docker-compose.yml 'target: /home/node/.config/opencode/skills'
 assert_contains docker-compose.yml 'pi_data:/home/node/.pi'
 assert_contains docker-compose.yml 'source: ./config/pi/settings.json'
 assert_contains docker-compose.yml 'target: /home/node/.pi/agent/settings.json'
@@ -66,10 +69,10 @@ assert_contains docker-compose.yml 'target: /home/node/.pi/agent/skills'
 assert_contains docker-compose.yml 'command: pi-session'
 assert_contains .env.example 'PI_VERSION=latest'
 assert_contains docker-compose.yml 'opencode serve --hostname 0.0.0.0 --port 4096'
-assert_contains config/service.json '"disabled": true'
-assert_not_contains config/service.json '"password"'
-if grep -Fq 'config/service.json' "$ROOT/.gitignore"; then
-    printf 'config/service.json must be tracked, not ignored\n' >&2
+assert_contains config/opencode/service.json '"disabled": true'
+assert_not_contains config/opencode/service.json '"password"'
+if grep -Fq 'config/opencode/service.json' "$ROOT/.gitignore"; then
+    printf 'config/opencode/service.json must be tracked, not ignored\n' >&2
     exit 1
 fi
 

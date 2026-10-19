@@ -28,7 +28,7 @@ committed.
 ### Multiple containers
 
 Each session container starts its own private OpenCode server. The checked-in
-`config/service.json` disables OpenCode V2's shared background service because
+`config/opencode/service.json` disables OpenCode V2's shared background service because
 every container mounts the same runtime-state volume. Sharing the service
 registration makes concurrent containers restart one another. Do not re-enable
 the shared service while multiple containers may run.
@@ -221,11 +221,12 @@ Rebuilding the image is the persistent upgrade operation.
 | Location | Persistence | Purpose |
 | --- | --- | --- |
 | Selected workspace | Host bind mount | Project files and agent changes |
-| `config/` | Host bind mount | Global OpenCode configuration, TUI settings, and service mode |
+| `config/opencode/` | Host bind mount | Global OpenCode configuration, TUI settings, service mode, and plugins |
+| `config/pi/` | Host bind mount | Pi settings, extensions, prompt templates, and themes |
+| `config/skills/` | Host bind mount | Shared Agent Skills for OpenCode and Pi |
 | `opencode_data_v2` | Docker named volume | Sessions, conversation history, and auth state |
 | `opencode_state_v2` | Docker named volume | OpenCode and Bun runtime state |
 | `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
-| `config/pi/` | Host bind mount | Pi settings, extensions, prompt templates, and themes |
 | `pi_data` | Docker named volume | Pi auth, sessions, and installed packages |
 | `oc-box:local` | Docker image | OpenCode, Pi, and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
@@ -246,16 +247,18 @@ docker compose down -v
 ```
 
 This is destructive. It removes the named volumes, including the legacy V1
-volumes, but it does not remove the host workspace or `config/` files.
+volumes, but it does not remove the host workspace or the files under
+`config/opencode/` and `config/pi/`.
 
 ## Container Boundary
 
 Only the selected workspace is mounted at `/workspace`. The repository itself
-is not mounted there unless you explicitly choose it as `WORKSPACE`. The global
-OpenCode configuration is mounted separately at
+is not mounted there unless you explicitly choose it as `WORKSPACE`. OpenCode's
+configuration is mounted from `config/opencode/` at
 `/home/node/.config/opencode`. Pi's declarative configuration is mounted from
-`config/pi/` and `config/skills/` into `/home/node/.pi/agent/`; its
-credentials, sessions, and installed packages stay in the `pi_data` volume.
+`config/pi/` into `/home/node/.pi/agent/`; its credentials, sessions, and
+installed packages stay in the `pi_data` volume. The shared Agent Skills
+library is mounted from `config/skills/` into both agents.
 
 The application runs as the non-root `node` user, drops Linux capabilities, and
 uses `no-new-privileges`. On Linux, the selected host directory must be writable
@@ -317,7 +320,7 @@ service listens on its own container loopback interface. Each service sees its
 registration replaced, shuts down, and is restarted by its client, producing a
 roughly five-second restart loop. The container itself stays running.
 
-The checked-in `config/service.json` sets `"disabled": true`, so each container
+The checked-in `config/opencode/service.json` sets `"disabled": true`, so each container
 runs a private server and never uses the shared registration. Restart existing
 containers after pulling this change. If you re-enable the shared service, do
 not run multiple containers concurrently.
