@@ -6,5 +6,10 @@
   "keybinds": {
     "dialog.select.prev": "ctrl+k,up,ctrl-p",
     "dialog.select.next": "ctrl+j,down,ctrl-n"
+  },
+  "animations": true,
+  "session": {
+    "scrollbar": false,
+    "thinking": "hide"
   }
 }
