@@ -73,5 +73,4 @@ practical. Do not claim Docker checks passed if Docker is unavailable.
   relative workspace paths resolved from the caller's current directory.
 - Update tests and `README.md` when command behavior, mounts, persistence, or
   operational requirements change.
-- Do not edit unrelated worktree changes, and do not commit unless explicitly
-  requested.
+- Do not edit unrelated worktree changes.
