@@ -50,7 +50,8 @@ Run the relevant checks after changes:
 ```bash
 bash tests/test_runtime_paths.sh
 bash tests/test_oc.sh
-bash -n oc tests/test_oc.sh tests/test_runtime_paths.sh
+bash tests/test_git_identity.sh
+bash -n oc tests/test_oc.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tools/git/git-identity
 git diff --check
 ```
 

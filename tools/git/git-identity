@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Container entrypoint: configure the global Git identity from the environment,
+# then run the requested command through the base image entrypoint.
+set -euo pipefail
+
+if [[ -n "${GIT_USER_NAME:-}" && -n "${GIT_USER_EMAIL:-}" ]]; then
+    git config --global --replace-all user.name "$GIT_USER_NAME"
+    git config --global --replace-all user.email "$GIT_USER_EMAIL"
+elif [[ -n "${GIT_USER_NAME:-}" || -n "${GIT_USER_EMAIL:-}" ]]; then
+    printf 'git-identity: set both GIT_USER_NAME and GIT_USER_EMAIL; identity not configured\n' >&2
+fi
+
+exec docker-entrypoint.sh "$@"

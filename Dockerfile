@@ -66,6 +66,8 @@ RUN mkdir -p /home/node/.config/tmux /home/node/.tmux/plugins /home/node/.vim/bu
 COPY tools/tmux/tmux.conf /home/node/.config/tmux/tmux.conf
 COPY tools/tmux/oc-session /usr/local/bin/oc-session
 RUN chmod 0755 /usr/local/bin/oc-session
+COPY tools/git/git-identity /usr/local/bin/git-identity
+RUN chmod 0755 /usr/local/bin/git-identity
 COPY tools/vim/.vimrc /home/node/.vimrc
 RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc \
     && runuser -u node -- env HOME=/home/node vim -Nu /home/node/.vimrc -n -es \
@@ -74,13 +76,18 @@ RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim 
     && chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc
 
 # Install opencode globally; pinning the version makes builds reproducible.
-# Find the latest version at https://github.com/anomalyco/opencode/releases
-# Or use @latest to always pull the newest (less reproducible but lower maintenance).
+# V2 ships as @opencode/cli (see https://opencode.ai/v2). The V1 package was
+# opencode-ai; @latest here tracks the newest V2 release.
+# Pin an exact release (for example 2.0.31) for reproducible rebuilds.
 ARG OPENCODE_VERSION=latest
-RUN npm install -g opencode-ai@${OPENCODE_VERSION}
+RUN npm install -g @opencode/cli@${OPENCODE_VERSION}
 RUN npm install -g @fission-ai/openspec@latest
 LABEL org.opencontainers.image.title="oc-box" \
       org.opencontainers.image.version="${OPENCODE_VERSION}"
+
+# Configure the global Git identity from the environment before running the
+# requested command. The script delegates to the base image entrypoint.
+ENTRYPOINT ["/usr/local/bin/git-identity"]
 
 WORKDIR /workspace
 ENV HOME=/home/node

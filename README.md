@@ -1,7 +1,8 @@
 # Dockerized OpenCode
 
 This repository runs [OpenCode](https://opencode.ai/) in a container while
-sharing one selected project directory with it. The container does not receive
+sharing one selected project directory with it. The image installs OpenCode V2,
+published as the `@opencode/cli` package. The container does not receive
 access to the host filesystem outside the selected workspace and this wrapper's
 configuration.
 
@@ -22,6 +23,27 @@ cp .env.example .env
 
 Add provider credentials to `.env`. The file is ignored by Git and must never be
 committed.
+
+### Git identity
+
+Automatic commits need an author identity. Set it in `.env`:
+
+```dotenv
+GIT_USER_NAME=Your Name
+GIT_USER_EMAIL=you@example.com
+```
+
+The container entrypoint writes both values to `/home/node/.gitconfig` at
+startup, so they apply to every mounted project. A project-local
+`git config user.name` or `git config user.email` still takes precedence for
+that repository.
+
+Verify the effective identity inside a container:
+
+```bash
+docker compose run --rm opencode git config --global --get user.name
+docker compose run --rm opencode git config --global --get user.email
+```
 
 ## Daily Use
 
@@ -57,14 +79,17 @@ tmux session and want to avoid nesting):
 ./oc run --no-tmux /absolute/path/to/project
 ```
 
-Start the web UI at <http://127.0.0.1:4096>:
+Start the web server at <http://127.0.0.1:4096>:
 
 ```bash
 ./oc web /absolute/path/to/project
 ```
 
-The web port is bound to localhost only. Change it with
-`OPENCODE_WEB_PORT=4097` in `.env`.
+OpenCode V2 dropped the `web` subcommand; this runs `opencode serve`, which runs
+the same server in the foreground. The port is bound to localhost only; change it
+with `OPENCODE_WEB_PORT=4097` in `.env`. The server is password protected: set
+`OPENCODE_SERVER_PASSWORD` in `.env` for a stable password, or leave it unset and
+use the generated password the server prints on startup.
 
 Check the installed version:
 
@@ -87,10 +112,11 @@ Upgrade explicitly when you want to change versions:
 This performs a fresh image rebuild with `--pull --no-cache` and installs the
 versions selected by `OPENCODE_VERSION` and `UV_VERSION`. Both default to
 `latest`, so a plain `./oc update` refreshes each tool to its newest release.
-To pin an exact release, set it in `.env`:
+`OPENCODE_VERSION` pins the `@opencode/cli` (OpenCode V2) release. To pin an
+exact release, set it in `.env`:
 
 ```dotenv
-OPENCODE_VERSION=1.2.3
+OPENCODE_VERSION=2.0.31
 UV_VERSION=0.8.15
 ```
 
@@ -98,7 +124,7 @@ Then run `./oc update`. A one-off exact OpenCode version can also be supplied
 directly:
 
 ```bash
-./oc update 1.2.3
+./oc update 2.0.31
 ```
 
 For a one-off uv version, override it in the environment:
@@ -118,16 +144,20 @@ Rebuilding the image is the persistent upgrade operation.
 | --- | --- | --- |
 | Selected workspace | Host bind mount | Project files and agent changes |
 | `config/` | Host bind mount | Global OpenCode configuration and TUI settings |
-| `opencode_data` | Docker named volume | Sessions, conversation history, and auth state |
-| `opencode_state` | Docker named volume | OpenCode and Bun runtime state |
-| `opencode_cache` | Docker named volume | Plugin downloads and OpenCode cache data |
+| `opencode_data_v2` | Docker named volume | Sessions, conversation history, and auth state |
+| `opencode_state_v2` | Docker named volume | OpenCode and Bun runtime state |
+| `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
 | `oc-box:local` | Docker image | OpenCode and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
+The `_v2` volumes are used because OpenCode V2 has its own storage format. The
+legacy `opencode_data`, `opencode_state`, and `opencode_cache` volumes are left
+untouched so V1 data remains available for rollback.
+
 Stopping a session does not remove the image or named volumes. The normal
 Compose project name prefixes the volume names, such as
-`<project>_opencode_data`, `<project>_opencode_state`, and
-`<project>_opencode_cache`.
+`<project>_opencode_data_v2`, `<project>_opencode_state_v2`, and
+`<project>_opencode_cache_v2`.
 
 To remove the persistent OpenCode state and authenticate again:
 
@@ -135,8 +165,8 @@ To remove the persistent OpenCode state and authenticate again:
 docker compose down -v
 ```
 
-This is destructive. It removes both named volumes, but it does not remove the
-host workspace or `config/` files.
+This is destructive. It removes the named volumes, including the legacy V1
+volumes, but it does not remove the host workspace or `config/` files.
 
 ## Container Boundary
 

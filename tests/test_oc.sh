@@ -104,11 +104,11 @@ run_oc web "$WORKSPACE"
 assert_arg "ARG=--service-ports"
 assert_arg "ARG=opencode-web"
 
-run_oc update 1.2.3
+run_oc update 2.0.31
 assert_arg "ARG=build"
 assert_arg "ARG=--pull"
 assert_arg "ARG=--no-cache"
-assert_arg "ARG=OPENCODE_VERSION=1.2.3"
+assert_arg "ARG=OPENCODE_VERSION=2.0.31"
 
 run_oc version
 assert_arg "ARG=--no-deps"
