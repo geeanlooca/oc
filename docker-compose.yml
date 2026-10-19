@@ -53,8 +53,28 @@ x-opencode-base: &opencode-base
     # Plugin downloads and other OpenCode cache data survive disposable runs.
     - opencode_cache_v2:/home/node/.cache/opencode
 
-    # Pi auth, sessions, settings, and packages. Unused by OpenCode.
+    # Pi auth, sessions, and installed packages. Unused by OpenCode.
     - pi_data:/home/node/.pi
+
+    # Pi agent configuration (editable from host, like ./config for OpenCode).
+    # Only declarative config is bind-mounted; credentials and session data
+    # stay in the pi_data volume. Unused by OpenCode.
+    - type: bind
+      source: ./config/pi/settings.json
+      target: /home/node/.pi/agent/settings.json
+    - type: bind
+      source: ./config/pi/extensions
+      target: /home/node/.pi/agent/extensions
+    - type: bind
+      source: ./config/pi/prompts
+      target: /home/node/.pi/agent/prompts
+    - type: bind
+      source: ./config/pi/themes
+      target: /home/node/.pi/agent/themes
+    # Shared skill library in the Agent Skills format; also used by OpenCode.
+    - type: bind
+      source: ./config/skills
+      target: /home/node/.pi/agent/skills
 
   env_file:
     # Create this file from .env.example. Never commit it.

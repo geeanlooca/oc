@@ -137,8 +137,26 @@ to run Pi directly, or `--tmux` to force the session; the flags behave the same
 as for `./oc run`.
 
 Authenticate with `/login` inside Pi, or supply provider API keys in `.env`.
-Pi's auth, sessions, settings, and packages persist in the `pi_data` volume.
-There is no host-mounted Pi configuration directory.
+Pi's auth, sessions, and installed packages persist in the `pi_data` volume.
+
+Pi's agent directory (`~/.pi/agent`) is configured from the host, mirroring
+the OpenCode setup:
+
+| Host path | Container path | Purpose |
+| --- | --- | --- |
+| `config/pi/settings.json` | `/home/node/.pi/agent/settings.json` | User settings (model defaults, thinking level, theme, retry, compaction, package declarations) |
+| `config/pi/extensions/` | `/home/node/.pi/agent/extensions/` | TypeScript extensions (tools, commands, event handlers) |
+| `config/pi/prompts/` | `/home/node/.pi/agent/prompts/` | Prompt templates exposed as `/` commands |
+| `config/pi/themes/` | `/home/node/.pi/agent/themes/` | Custom theme files |
+| `config/skills/` | `/home/node/.pi/agent/skills/` | Agent Skills library, shared with OpenCode |
+
+Edit these files on the host and run `/reload` inside Pi to apply them.
+Credentials (`auth.json`) and session history stay in the `pi_data` volume and
+never touch the repository. Keep the mounted files and directories in place:
+Docker creates empty directories for missing bind-mount sources, which would
+shadow Pi's real config. See the [Pi configuration docs](https://pi.dev/docs/configuration)
+for every supported file, including `keybindings.json`, `mcp.json`, and
+`APPEND_SYSTEM.md`, which can be mounted the same way when needed.
 
 Check the installed version:
 
@@ -207,7 +225,8 @@ Rebuilding the image is the persistent upgrade operation.
 | `opencode_data_v2` | Docker named volume | Sessions, conversation history, and auth state |
 | `opencode_state_v2` | Docker named volume | OpenCode and Bun runtime state |
 | `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
-| `pi_data` | Docker named volume | Pi auth, sessions, settings, packages, and cache data |
+| `config/pi/` | Host bind mount | Pi settings, extensions, prompt templates, and themes |
+| `pi_data` | Docker named volume | Pi auth, sessions, and installed packages |
 | `oc-box:local` | Docker image | OpenCode, Pi, and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
@@ -234,8 +253,9 @@ volumes, but it does not remove the host workspace or `config/` files.
 Only the selected workspace is mounted at `/workspace`. The repository itself
 is not mounted there unless you explicitly choose it as `WORKSPACE`. The global
 OpenCode configuration is mounted separately at
-`/home/node/.config/opencode`. Pi has no host-mounted configuration directory;
-its state is kept in the `pi_data` volume.
+`/home/node/.config/opencode`. Pi's declarative configuration is mounted from
+`config/pi/` and `config/skills/` into `/home/node/.pi/agent/`; its
+credentials, sessions, and installed packages stay in the `pi_data` volume.
 
 The application runs as the non-root `node` user, drops Linux capabilities, and
 uses `no-new-privileges`. On Linux, the selected host directory must be writable

@@ -22,8 +22,9 @@ upgrade, and troubleshooting guidance.
 
 - Mount only the explicitly selected workspace. Do not broaden the workspace
   bind mount to the repository or the host filesystem.
-- Keep OpenCode configuration under `config/` and runtime data in the named
-  Docker volumes. Session containers are disposable.
+- Keep OpenCode and Pi configuration under `config/` and runtime data
+  (credentials, sessions, installed packages) in the named Docker volumes.
+  Session containers are disposable.
 - Keep the web service bound to localhost unless an explicit requirement says
   otherwise.
 - Treat `.env`, provider credentials, certificates, and other secrets as
