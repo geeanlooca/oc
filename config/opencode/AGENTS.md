@@ -11,6 +11,24 @@ come from a Windows host.
 - `/opt/venv/bin` is already on `PATH`; manual activation is normally unnecessary.
 - If using TDD, or there is a need to write tests, use `pytest`. Add it to the `--dev` dependency group by `uv add --dev pytest` when bootstrapping the environment.
 
+## Code Structure
+
+- Prefer fewer, cohesive modules. Do not create a module for a single function
+  or a handful of small helpers; split only along genuinely independent domains.
+- Prefer one CLI entry point with subcommands over one module per command.
+  Never duplicate argparse boilerplate (dates, filters, store paths) between
+  commands; factor shared arguments into a common parser.
+- Do not add compatibility shims, wrapper scripts, or "kept for backwards
+  compatibility" placeholders in pre-1.0 projects.
+- Library code raises domain exceptions (`ValueError`, `RuntimeError`); only
+  `main()`/`argparse` turns errors into `SystemExit`. Never raise `SystemExit`
+  inside parsing or processing functions, or inside generators.
+- Shared constants (file suffixes, date formats, path layouts) and helper
+  functions have exactly one definition. Copy-paste between modules is a bug.
+- Use dataclasses for record-shaped data instead of dicts with string keys.
+- Never import underscore-private names from another module; promote the name
+  or move the shared code.
+
 ## Git
 
 - If the workspace is not a Git repository, initialize one with `git init`
