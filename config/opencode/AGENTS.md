@@ -31,8 +31,15 @@ come from a Windows host.
 
 ## Git
 
-- If the workspace is not a Git repository, initialize one with `git init`
-  automatically before committing.
+- Initialize Git automatically only when the workspace clearly looks like a
+  project: it has project markers such as `pyproject.toml`, `setup.py`,
+  `package.json`, `go.mod`, `Cargo.toml`, `Makefile`, or `CMakeLists.txt`, or
+  contains its own source files. Never run `git init` in the filesystem root, a
+  home directory, a system directory (`/home`, `/root`, `/usr`, `/etc`, `/opt`,
+  `/var`), or a directory that only contains other repositories. If it is
+  unclear whether the directory is a project, ask before initializing.
+- If the workspace is not a repository and does not qualify for automatic
+  initialization, do not initialize or commit; report that instead.
 - After completing and verifying a task, commit the changes automatically;
   do not wait for a separate request.
 - Use Conventional Commits: `type(scope): summary` in the imperative mood,
