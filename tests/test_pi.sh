@@ -39,6 +39,15 @@ assert_not_arg() {
     fi
 }
 
+assert_arg_prefix() {
+    local expected_prefix="$1"
+    if ! grep -Fq -- "$expected_prefix" "$FAKE_LOG"; then
+        printf 'missing argument prefix: %s\n' "$expected_prefix" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
 run_pi() {
     : > "$FAKE_LOG"
     FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
@@ -101,9 +110,28 @@ assert_not_arg "ARG=pi-session"
 
 run_pi update 0.85.0
 assert_arg "ARG=build"
+assert_arg "ARG=--build-arg"
+assert_arg_prefix "ARG=AGENT_REFRESH="
+assert_arg "ARG=PI_VERSION=0.85.0"
+assert_not_arg "ARG=--pull"
+assert_not_arg "ARG=--no-cache"
+
+run_pi update
+assert_arg "ARG=build"
+assert_arg_prefix "ARG=AGENT_REFRESH="
+assert_not_arg "ARG=--pull"
+assert_not_arg "ARG=--no-cache"
+
+run_pi update --full 0.85.0
+assert_arg "ARG=build"
 assert_arg "ARG=--pull"
 assert_arg "ARG=--no-cache"
 assert_arg "ARG=PI_VERSION=0.85.0"
+
+run_pi update --full
+assert_arg "ARG=build"
+assert_arg "ARG=--pull"
+assert_arg "ARG=--no-cache"
 
 run_pi version
 assert_arg "ARG=--no-deps"
@@ -125,6 +153,17 @@ if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$R
 fi
 if [[ -e "$FAKE_LOG" ]]; then
     printf 'docker was invoked for a missing workspace\n' >&2
+    exit 1
+fi
+
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" \
+    "$ROOT/pi" update --bad >/dev/null 2>&1; then
+    printf 'unknown update flag was accepted\n' >&2
+    exit 1
+fi
+if [[ -e "$FAKE_LOG" ]]; then
+    printf 'docker was invoked for an unknown update flag\n' >&2
     exit 1
 fi
 
