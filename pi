@@ -16,7 +16,7 @@ usage() {
     cat >&2 <<'USAGE'
 Usage:
   ./pi run [--tmux|--no-tmux] [workspace] [pi arguments...]
-  ./pi update [version]
+  ./pi update [--full] [version]
   ./pi version
 
 The workspace defaults to the current directory. Explicit relative paths are
@@ -26,6 +26,9 @@ resolved from the current directory. WORKSPACE can also be used to supply
 Interactive run sessions use a tmux session named "pi" unless $TMUX is already
 set in the caller's environment. Pass --no-tmux to always run Pi directly, or
 --tmux to always use the tmux session.
+
+"update" refreshes the agent tools with cached system layers. Pass --full to
+pull the base image and rebuild every layer.
 USAGE
 }
 
@@ -86,15 +89,28 @@ case "$command" in
         run_service pi "$@"
         ;;
     update)
-        if [[ "$#" -gt 2 ]]; then
+        shift
+        full=0
+        if [[ "${1:-}" == "--full" ]]; then
+            full=1
+            shift
+        fi
+        if [[ "$#" -gt 1 || "${1:-}" == -* ]]; then
             usage
             exit 2
         fi
-        if [[ "$#" -eq 2 ]]; then
-            exec "${COMPOSE[@]}" build --pull --no-cache \
-                --build-arg "PI_VERSION=$2"
+        version="${1:-}"
+        if [[ "$full" == 1 ]]; then
+            printf 'Full update: pull the base image and rebuild all layers.\n' >&2
+            set -- --pull --no-cache
+        else
+            printf 'Fast update: agent tools only. Use --full for system packages.\n' >&2
+            set -- --build-arg "AGENT_REFRESH=$(date +%s)"
         fi
-        exec "${COMPOSE[@]}" build --pull --no-cache
+        if [[ -n "$version" ]]; then
+            set -- "$@" --build-arg "PI_VERSION=$version"
+        fi
+        exec "${COMPOSE[@]}" build "$@"
         ;;
     version)
         if [[ "$#" -gt 1 ]]; then

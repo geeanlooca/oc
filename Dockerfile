@@ -1,30 +1,46 @@
+# syntax=docker/dockerfile:1
+
 # oc-box/Dockerfile
-# Extends the Node image with opencode pre-installed and the company CA trusted.
-# Build:   docker compose build
-# Rebuild with a newer opencode:  docker compose build --no-cache
+# Extends the Node image with the coding agents pre-installed and the company
+# CA trusted.
+# Build:        docker compose build
+# Fast update:  ./oc update
+# Full rebuild: ./oc update --full
 
 FROM node:lts-trixie
 
 ARG FZF_VERSION=0.74.3
 ARG UV_VERSION=latest
 
-# Install system deps:
+# Install system and CLI tools. BuildKit cache mounts keep downloaded packages
+# out of the image and reusable when this layer must rebuild.
 #   ca-certificates - needed for update-ca-certificates
-#   git             - opencode uses it for file watching and context
+#   git             - agent file watching and context
 #   tmux/vim        - terminal session and editor support
 #   ripgrep         - fast search for the editor
-RUN apt-get update \
+#   fd-find         - fast file discovery (binary is fdfind; a symlink adds fd)
+#   procps/less     - process tools and paging
+#   openssh-client  - SSH Git remotes
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+        curl \
+        fd-find \
         git \
+        jq \
+        less \
+        openssh-client \
+        pipx \
+        procps \
         python3 \
         python3-pip \
-        pipx \
-    ripgrep \
+        ripgrep \
         tmux \
         vim \
         wget \
-    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
         amd64) fzf_arch="amd64" ;; \
@@ -38,7 +54,7 @@ RUN apt-get update \
     && PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "$uv_spec" \
     && mkdir -p /opt/venv \
     && chown -R node:node /opt/venv \
-    && mkdir -p /home/node/.config/opencode /home/node/.local/state /home/node/.local/share/opencode /home/node/.cache/opencode \
+    && mkdir -p /home/node/.config/opencode /home/node/.local/state /home/node/.local/share/opencode /home/node/.cache/opencode /home/node/.cache/uv \
     && mkdir -p /home/node/.pi \
     && chown -R node:node /home/node/.config /home/node/.local /home/node/.cache /home/node/.pi
 
@@ -61,16 +77,12 @@ COPY exampleCA.crt /usr/local/share/ca-certificates/company.crt
 RUN update-ca-certificates
 
 # Install the terminal configuration and plugin managers for the runtime user.
+# Keep this layer before the agents so a fast agent update does not rerun the
+# plugin installs.
 RUN mkdir -p /home/node/.config/tmux /home/node/.tmux/plugins /home/node/.vim/bundle \
     && git clone --depth 1 https://github.com/tmux-plugins/tpm.git /home/node/.tmux/plugins/tpm \
     && git clone --depth 1 https://github.com/VundleVim/Vundle.vim.git /home/node/.vim/bundle/Vundle.vim
 COPY tools/tmux/tmux.conf /home/node/.config/tmux/tmux.conf
-COPY tools/tmux/oc-session /usr/local/bin/oc-session
-RUN chmod 0755 /usr/local/bin/oc-session
-COPY tools/tmux/pi-session /usr/local/bin/pi-session
-RUN chmod 0755 /usr/local/bin/pi-session
-COPY tools/git/git-identity /usr/local/bin/git-identity
-RUN chmod 0755 /usr/local/bin/git-identity
 COPY tools/vim/.vimrc /home/node/.vimrc
 RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc \
     && runuser -u node -- env HOME=/home/node vim -Nu /home/node/.vimrc -n -es \
@@ -78,15 +90,26 @@ RUN chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim 
     && runuser -u node -- env HOME=/home/node /home/node/.tmux/plugins/tpm/bin/install_plugins \
     && chown -R node:node /home/node/.config/tmux /home/node/.tmux /home/node/.vim /home/node/.vimrc
 
-# Install opencode globally; pinning the version makes builds reproducible.
-# V2 ships as @opencode/cli (see https://opencode.ai/v2). The V1 package was
-# opencode-ai; @latest here tracks the newest V2 release.
-# Pin an exact release (for example 2.0.31) for reproducible rebuilds.
+# Install the coding agents in one layer. AGENT_REFRESH changes for every fast
+# update so @latest resolves again. The npm cache mount keeps packages out of
+# the image and speeds rebuilds. Keep this layer near the end so a fast update
+# does not rebuild the terminal configuration.
 ARG OPENCODE_VERSION=latest
-RUN npm install -g @opencode/cli@${OPENCODE_VERSION}
 ARG PI_VERSION=latest
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION}
-RUN npm install -g @fission-ai/openspec@latest
+ARG AGENT_REFRESH=0
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    echo "agent refresh: ${AGENT_REFRESH}" \
+    && npm install -g "@opencode/cli@${OPENCODE_VERSION}" \
+    && npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" \
+    && npm install -g "@fission-ai/openspec@latest"
+
+# Session helpers and the Git identity entrypoint. These change rarely, so keep
+# them after the agents. A script change does not rebuild the agents.
+COPY tools/tmux/oc-session /usr/local/bin/oc-session
+COPY tools/tmux/pi-session /usr/local/bin/pi-session
+COPY tools/git/git-identity /usr/local/bin/git-identity
+RUN chmod 0755 /usr/local/bin/oc-session /usr/local/bin/pi-session /usr/local/bin/git-identity
+
 LABEL org.opencontainers.image.title="oc-box" \
       org.opencontainers.image.version="${OPENCODE_VERSION}"
 

@@ -10,6 +10,7 @@ configuration.
 ## Requirements
 
 - Docker Engine or Docker Desktop with Docker Compose v2
+- BuildKit enabled (the default in current Docker versions)
 - A provider API key, either in `.env` or supplied through the environment
 - A project directory to share with OpenCode
 
@@ -170,18 +171,29 @@ OpenCode, Pi, and uv are installed into the Docker image, not into the
 disposable session container. Normal `run` and `web` commands reuse the existing
 image and do not upgrade or rebuild those tools.
 
-Upgrade explicitly when you want to change versions:
+Refresh the agent tools with a fast update:
 
 ```bash
 ./oc update
 ```
 
-This performs a fresh image rebuild with `--pull --no-cache` and installs the
-versions selected by `OPENCODE_VERSION`, `PI_VERSION`, and `UV_VERSION`. All
-three default to `latest`, so a plain `./oc update` refreshes each tool to its
-newest release. `OPENCODE_VERSION` pins the `@opencode/cli` (OpenCode V2)
-release, and `PI_VERSION` pins `@earendil-works/pi-coding-agent`. To pin exact
-releases, set them in `.env`:
+This rebuilds the agent layer and installs the versions selected by
+`OPENCODE_VERSION` and `PI_VERSION`. It reuses the cached base image, system
+packages, uv, fzf, and terminal plugins. It does not pull the base image. A
+`latest` value resolves to the newest release. A pinned value stays unchanged.
+
+To refresh the base image and reinstall every layer, run:
+
+```bash
+./oc update --full
+```
+
+This uses `--pull --no-cache`. Run it periodically for Debian security updates
+and when you want a clean rebuild.
+
+`OPENCODE_VERSION` pins the `@opencode/cli` (OpenCode V2) release. `PI_VERSION`
+pins `@earendil-works/pi-coding-agent`. To pin exact releases, set them in
+`.env`:
 
 ```dotenv
 OPENCODE_VERSION=2.0.31
@@ -189,27 +201,36 @@ PI_VERSION=0.85.0
 UV_VERSION=0.8.15
 ```
 
-Then run `./oc update` (or `./pi update`; both rebuild the shared image). A
-one-off exact OpenCode version can also be supplied directly:
+Then run `./oc update` or `./pi update`. Both commands rebuild the shared
+image. Both modes accept a one-off exact version:
 
 ```bash
 ./oc update 2.0.31
+./oc update --full 2.0.31
 ```
 
 A one-off exact Pi version is supplied through the Pi launcher:
 
 ```bash
 ./pi update 0.85.0
+./pi update --full 0.85.0
 ```
 
 Because OpenCode and Pi share the image, either update command refreshes both
 agents from their configured versions.
+
+A fast update does not refresh uv while `UV_VERSION=latest`. Run
+`./oc update --full` to reinstall uv at the newest release. Changing
+`UV_VERSION` invalidates the system layer on either path.
 
 For a one-off uv version, override it in the environment:
 
 ```bash
 UV_VERSION=0.8.15 ./oc update
 ```
+
+A running session keeps the image it started with. Restart the session to use
+the new image.
 
 Do not run an OpenCode or Pi self-updater, or `pipx upgrade uv`, inside a normal
 session and expect it to survive. `docker compose run --rm` removes that
@@ -228,6 +249,7 @@ Rebuilding the image is the persistent upgrade operation.
 | `opencode_state_v2` | Docker named volume | OpenCode and Bun runtime state |
 | `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
 | `pi_data` | Docker named volume | Pi auth, sessions, and installed packages |
+| `uv_cache` | Docker named volume | Python package cache for `uv`, shared by both agents |
 | `oc-box:local` | Docker image | OpenCode, Pi, and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
@@ -238,7 +260,7 @@ untouched so V1 data remains available for rollback.
 Stopping a session does not remove the image or named volumes. The normal
 Compose project name prefixes the volume names, such as
 `<project>_opencode_data_v2`, `<project>_opencode_state_v2`,
-`<project>_opencode_cache_v2`, and `<project>_pi_data`.
+`<project>_opencode_cache_v2`, `<project>_pi_data`, and `<project>_uv_cache`.
 
 To remove the persistent OpenCode and Pi state and authenticate again:
 
@@ -246,9 +268,9 @@ To remove the persistent OpenCode and Pi state and authenticate again:
 docker compose down -v
 ```
 
-This is destructive. It removes the named volumes, including the legacy V1
-volumes, but it does not remove the host workspace or the files under
-`config/opencode/` and `config/pi/`.
+This is destructive. It removes all named volumes, including the legacy V1
+volumes and `uv_cache`, but it does not remove the host workspace or the files
+under `config/opencode/` and `config/pi/`.
 
 ## Container Boundary
 
@@ -271,10 +293,15 @@ The company CA is installed while building the image. After changing
 
 ## Terminal Tools
 
-The image includes tmux, Vim, ripgrep, and fzf. The checked-in tmux and Vim
-configurations are installed together with TPM, Vundle, and their declared
-plugins during the image build. After changing files under `tools/` or changing
-plugin declarations, run `./oc update` to rebuild the image.
+The image includes tmux, Vim, ripgrep, fzf, jq, curl, fd, less, openssh-client,
+and procps. The checked-in tmux and Vim configurations are installed together
+with TPM, Vundle, and their declared plugins during the image build. After
+changing files under `tools/` or changing plugin declarations, run
+`./oc update` to rebuild the changed layers.
+
+Debian installs the `fd` binary as `fdfind`. The image adds an `fd` symlink.
+The container does not receive host SSH keys. Use HTTPS remotes or mount keys
+deliberately.
 
 Interactive `./oc run` sessions start OpenCode in a tmux session named
 `opencode`; `./pi run` uses a session named `pi`. Detaching drops you into a
@@ -297,7 +324,8 @@ Run the launcher tests and shell checks without a Docker daemon:
 bash tests/test_runtime_paths.sh
 bash tests/test_oc.sh
 bash tests/test_pi.sh
-bash -n oc pi tests/test_oc.sh tests/test_pi.sh
+bash tests/test_git_identity.sh
+bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tools/git/git-identity
 ```
 
 With Docker available, validate the rendered Compose file and image:
@@ -324,6 +352,12 @@ The checked-in `config/opencode/service.json` sets `"disabled": true`, so each c
 runs a private server and never uses the shared registration. Restart existing
 containers after pulling this change. If you re-enable the shared service, do
 not run multiple containers concurrently.
+
+### A fast update does not change system packages or the base image
+
+`./oc update` rebuilds only the agent layer. Run `./oc update --full` to pull
+the base image and reinstall all layers. Use it periodically for system
+updates. A fast update also does not refresh uv while `UV_VERSION=latest`.
 
 ### Fancy characters render as underscores inside tmux
 

@@ -58,6 +58,9 @@ x-opencode-base: &opencode-base
     # Plugin downloads and other OpenCode cache data survive disposable runs.
     - opencode_cache_v2:/home/node/.cache/opencode
 
+    # Python package cache for uv, shared by both agents.
+    - uv_cache:/home/node/.cache/uv
+
     # Pi auth, sessions, and installed packages. Unused by OpenCode.
     - pi_data:/home/node/.pi
 
@@ -135,6 +138,9 @@ volumes:
 
   # Pi agent state: auth, sessions, settings, and packages.
   pi_data:
+
+  # Python package cache for uv, shared by both agents.
+  uv_cache:
 
   # Legacy V1 volumes. No longer mounted; kept declared so existing V1 data is
   # preserved for rollback. Remove them once you no longer need it.

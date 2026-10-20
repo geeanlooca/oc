@@ -39,6 +39,15 @@ assert_not_arg() {
     fi
 }
 
+assert_arg_prefix() {
+    local expected_prefix="$1"
+    if ! grep -Fq -- "$expected_prefix" "$FAKE_LOG"; then
+        printf 'missing argument prefix: %s\n' "$expected_prefix" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
 run_oc() {
     : > "$FAKE_LOG"
     FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
@@ -106,9 +115,29 @@ assert_arg "ARG=opencode-web"
 
 run_oc update 2.0.31
 assert_arg "ARG=build"
+assert_arg "ARG=--build-arg"
+assert_arg_prefix "ARG=AGENT_REFRESH="
+assert_arg "ARG=OPENCODE_VERSION=2.0.31"
+assert_not_arg "ARG=--pull"
+assert_not_arg "ARG=--no-cache"
+
+run_oc update
+assert_arg "ARG=build"
+assert_arg_prefix "ARG=AGENT_REFRESH="
+assert_not_arg "ARG=OPENCODE_VERSION=2.0.31"
+assert_not_arg "ARG=--pull"
+assert_not_arg "ARG=--no-cache"
+
+run_oc update --full 2.0.31
+assert_arg "ARG=build"
 assert_arg "ARG=--pull"
 assert_arg "ARG=--no-cache"
 assert_arg "ARG=OPENCODE_VERSION=2.0.31"
+
+run_oc update --full
+assert_arg "ARG=build"
+assert_arg "ARG=--pull"
+assert_arg "ARG=--no-cache"
 
 run_oc version
 assert_arg "ARG=--no-deps"
@@ -130,6 +159,17 @@ if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$R
 fi
 if [[ -e "$FAKE_LOG" ]]; then
     printf 'docker was invoked for a missing workspace\n' >&2
+    exit 1
+fi
+
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" \
+    "$ROOT/oc" update --bad >/dev/null 2>&1; then
+    printf 'unknown update flag was accepted\n' >&2
+    exit 1
+fi
+if [[ -e "$FAKE_LOG" ]]; then
+    printf 'docker was invoked for an unknown update flag\n' >&2
     exit 1
 fi
 
