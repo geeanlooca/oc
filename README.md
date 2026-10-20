@@ -107,6 +107,22 @@ Check the installed version:
 ./oc version
 ```
 
+### TUI navigation
+
+OpenCode TUI settings live in `config/opencode/cli.json`. The transcript uses
+an Alt-prefixed vim layer because the prompt keeps keyboard focus.
+
+| Action | Keys |
+| --- | --- |
+| Scroll one line | `Alt+J` / `Alt+K` |
+| Scroll half a page | `Alt+D` / `Alt+U` |
+| Scroll one page | `Alt+F` / `Alt+B`, `PageDown` / `PageUp` |
+| First / last message | `Alt+G` / `Alt+Shift+G`, `Home` / `End` |
+| Next / previous user message | `Alt+N` / `Alt+P` |
+
+The Alt bindings replace the `Alt+F`, `Alt+B`, and `Alt+D` prompt word
+shortcuts. Use `Alt+Right`, `Alt+Left`, and `Alt+Delete` instead.
+
 ## Pi
 
 Pi is installed alongside OpenCode and follows the same workspace and container

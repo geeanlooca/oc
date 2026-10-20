@@ -5,11 +5,25 @@
   },
   "keybinds": {
     "dialog.select.prev": "ctrl+k,up,ctrl-p",
-    "dialog.select.next": "ctrl+j,down,ctrl-n"
+    "dialog.select.next": "ctrl+j,down,ctrl-n",
+    "session.line.down": "alt+j,ctrl+alt+e",
+    "session.line.up": "alt+k,ctrl+alt+y",
+    "session.half.page.down": "alt+d,ctrl+alt+d",
+    "session.half.page.up": "alt+u,ctrl+alt+u",
+    "session.page.down": "pagedown,ctrl+alt+f,alt+f",
+    "session.page.up": "pageup,ctrl+alt+b,alt+b",
+    "session.first": "ctrl+g,home,alt+home,alt+g",
+    "session.last": "ctrl+alt+g,end,alt+shift+g",
+    "session.message.user.next": "alt+n",
+    "session.message.user.previous": "alt+p",
+    "input.word.forward": "alt+right,ctrl+right",
+    "input.word.backward": "alt+left,ctrl+left",
+    "input.delete.word.forward": "alt+delete,ctrl+delete"
   },
   "animations": true,
   "session": {
     "scrollbar": false,
-    "thinking": "hide"
+    "thinking": "hide",
+    "sidebar": "hide"
   }
 }
