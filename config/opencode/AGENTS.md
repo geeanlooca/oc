@@ -61,3 +61,24 @@ come from a Windows host.
 - Do not push, force-push, amend, rebase, or rewrite history unless asked.
 - Project-local `AGENTS.md` instructions take precedence over this section.
 
+## Writing (ASD-STE100)
+
+- Use approved words with one meaning and one part of speech; use one term per
+  item. Domain nouns and verbs are allowed as technical terms.
+- Use American English spelling, active voice, and simple tenses only:
+  infinitive, imperative, present, past, future, past participle as adjective.
+  No perfect tenses, auxiliaries, or `-ing` verbs.
+- Use a verb for an action, not a noun. No phrasal verbs.
+- Procedures: imperative, one instruction per sentence, maximum 20 words.
+- Descriptions: maximum 25 words per sentence, one topic and maximum 6
+  sentences per paragraph.
+- Put the condition first: "If X, do Y." Keep articles, `that`, and full words.
+  No contractions.
+- Maximum 3 nouns in a multi-word noun. No semicolons and no Latin
+  abbreviations (`e.g.`, `i.e.`, `etc.`).
+- Use `can`, `will`, and `must`; avoid `should`, `would`, `may`, `might`, and
+  `could`.
+- Safety: start with `WARNING` or `CAUTION` and a command or condition, then
+  give the risk.
+- Use vertical lists for complex text. Keep terminology consistent.
+
