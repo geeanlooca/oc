@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_PATH" ]]; do
+    SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    if [[ "$SCRIPT_PATH" != /* ]]; then
+        SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
+    fi
+done
+ROOT="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+COMPOSE=(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml")
+
+usage() {
+    cat >&2 <<'USAGE'
+Usage:
+  ./pi run [--tmux|--no-tmux] [workspace] [pi arguments...]
+  ./pi update [version]
+  ./pi version
+
+The workspace defaults to the current directory. Explicit relative paths are
+resolved from the current directory. WORKSPACE can also be used to supply
+/path/to/project.
+
+Interactive run sessions use a tmux session named "pi" unless $TMUX is already
+set in the caller's environment. Pass --no-tmux to always run Pi directly, or
+--tmux to always use the tmux session.
+USAGE
+}
+
+resolve_workspace() {
+    local requested="$1"
+
+    if [[ "$requested" != /* ]]; then
+        requested="$PWD/$requested"
+    fi
+    if [[ ! -d "$requested" ]]; then
+        printf 'Workspace directory does not exist: %s\n' "$requested" >&2
+        return 1
+    fi
+    cd "$requested" && pwd -P
+}
+
+run_service() {
+    local service="$1"
+    shift
+    local workspace_arg="${WORKSPACE:-$PWD}"
+
+    if [[ "$#" -gt 0 ]]; then
+        workspace_arg="$1"
+        shift
+    fi
+
+    local resolved_workspace
+    resolved_workspace="$(resolve_workspace "$workspace_arg")"
+    export WORKSPACE="$resolved_workspace"
+
+    if [[ "$service" == pi ]]; then
+        if [[ "${USE_TMUX:-1}" == 1 ]]; then
+            exec "${COMPOSE[@]}" run --rm "$service" pi-session "$@"
+        fi
+        exec "${COMPOSE[@]}" run --rm "$service" pi "$@"
+    fi
+    exec "${COMPOSE[@]}" run --rm "$service" "$@"
+}
+
+if [[ "$#" -eq 0 ]]; then
+    set -- run .
+fi
+command="$1"
+case "$command" in
+    run)
+        shift
+        USE_TMUX=1
+        if [[ -n "${TMUX:-}" ]]; then
+            USE_TMUX=0
+        fi
+        while [[ "$#" -gt 0 ]]; do
+            case "$1" in
+                --tmux) USE_TMUX=1; shift ;;
+                --no-tmux) USE_TMUX=0; shift ;;
+                *) break ;;
+            esac
+        done
+        run_service pi "$@"
+        ;;
+    update)
+        if [[ "$#" -gt 2 ]]; then
+            usage
+            exit 2
+        fi
+        if [[ "$#" -eq 2 ]]; then
+            exec "${COMPOSE[@]}" build --pull --no-cache \
+                --build-arg "PI_VERSION=$2"
+        fi
+        exec "${COMPOSE[@]}" build --pull --no-cache
+        ;;
+    version)
+        if [[ "$#" -gt 1 ]]; then
+            usage
+            exit 2
+        fi
+        resolved_workspace="$(resolve_workspace "${WORKSPACE:-$PWD}")"
+        export WORKSPACE="$resolved_workspace"
+        exec "${COMPOSE[@]}" run --rm --no-deps pi pi --version
+        ;;
+    help|-h|--help)
+        usage >&1
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+TEMP_DIR="$(mktemp -d)"
+FAKE_BIN="$TEMP_DIR/bin"
+FAKE_LOG="$TEMP_DIR/docker.log"
+WORKSPACE="$TEMP_DIR/workspace"
+mkdir -p "$FAKE_BIN" "$WORKSPACE"
+SYMLINK="$TEMP_DIR/pi"
+ln -s "$ROOT/pi" "$SYMLINK"
+trap 'rm -rf "$TEMP_DIR"' EXIT
+
+cat > "$FAKE_BIN/docker" <<'FAKE_DOCKER'
+#!/usr/bin/env bash
+set -euo pipefail
+{
+    printf 'WORKSPACE=%s\n' "${WORKSPACE-}"
+    printf 'ARG=%s\n' "$@"
+} > "$FAKE_DOCKER_LOG"
+FAKE_DOCKER
+chmod +x "$FAKE_BIN/docker"
+
+assert_arg() {
+    local expected="$1"
+    if ! grep -Fxq "$expected" "$FAKE_LOG"; then
+        printf 'missing argument: %s\n' "$expected" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
+assert_not_arg() {
+    local unexpected="$1"
+    if grep -Fxq "$unexpected" "$FAKE_LOG"; then
+        printf 'unexpected argument: %s\n' "$unexpected" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
+run_pi() {
+    : > "$FAKE_LOG"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
+}
+
+run_pi_in_tmux() {
+    : > "$FAKE_LOG"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
+}
+
+run_linked_pi_from_workspace() {
+    : > "$FAKE_LOG"
+    (
+        cd "$WORKSPACE"
+        FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$SYMLINK" "$@"
+    )
+}
+
+run_linked_pi_without_workspace() {
+    : > "$FAKE_LOG"
+    (
+        cd "$WORKSPACE"
+        FAKE_DOCKER_LOG="$FAKE_LOG" PATH="$FAKE_BIN:$PATH" env -u WORKSPACE "$SYMLINK" "$@"
+    )
+}
+
+run_pi run "$WORKSPACE" --print "hello"
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=compose"
+assert_arg "ARG=run"
+assert_arg "ARG=--rm"
+assert_arg "ARG=pi"
+assert_arg "ARG=pi-session"
+assert_arg "ARG=--print"
+assert_arg "ARG=hello"
+
+run_pi run --no-tmux "$WORKSPACE" --print "hello"
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=--rm"
+assert_arg "ARG=pi"
+assert_arg "ARG=--print"
+assert_arg "ARG=hello"
+assert_not_arg "ARG=pi-session"
+
+run_pi run --tmux "$WORKSPACE"
+assert_arg "ARG=pi"
+assert_arg "ARG=pi-session"
+
+run_pi_in_tmux run "$WORKSPACE"
+assert_arg "ARG=pi"
+assert_not_arg "ARG=pi-session"
+
+run_pi_in_tmux run --tmux "$WORKSPACE"
+assert_arg "ARG=pi"
+assert_arg "ARG=pi-session"
+
+run_pi_in_tmux run --no-tmux "$WORKSPACE"
+assert_arg "ARG=pi"
+assert_not_arg "ARG=pi-session"
+
+run_pi update 0.85.0
+assert_arg "ARG=build"
+assert_arg "ARG=--pull"
+assert_arg "ARG=--no-cache"
+assert_arg "ARG=PI_VERSION=0.85.0"
+
+run_pi version
+assert_arg "ARG=--no-deps"
+assert_arg "ARG=pi"
+assert_arg "ARG=--version"
+
+run_linked_pi_from_workspace run .
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=$ROOT/docker-compose.yml"
+assert_arg "ARG=$ROOT"
+
+run_linked_pi_without_workspace
+assert_arg "WORKSPACE=$WORKSPACE"
+
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$ROOT/pi" run "$TEMP_DIR/missing"; then
+    printf 'missing workspace was accepted\n' >&2
+    exit 1
+fi
+if [[ -e "$FAKE_LOG" ]]; then
+    printf 'docker was invoked for a missing workspace\n' >&2
+    exit 1
+fi
+
+printf 'pi launcher tests passed\n'
