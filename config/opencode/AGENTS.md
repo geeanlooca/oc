@@ -45,8 +45,10 @@ come from a Windows host.
 - Use Conventional Commits: `type(scope): summary` in the imperative mood,
   with no trailing period. Common types are `feat`, `fix`, `docs`, `test`,
   `refactor`, `perf`, `build`, `ci`, and `chore`.
-- Prefer one focused commit per logical change. Stage only files changed for
-  the task, never unrelated worktree changes.
+- Make cohesive commits: one commit per logical change, grouping every file
+  that change needs. Do not split work into per-file or per-line commits; each
+  commit should tell one clear story, pass tests on its own, and not mix
+  unrelated worktree changes.
 - If the repository has no `.gitignore`, create one before the first commit,
   based on the detected project type (for example `pyproject.toml` → Python,
   `package.json` → Node). Cover build artifacts, dependencies, caches, local
