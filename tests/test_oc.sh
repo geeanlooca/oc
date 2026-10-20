@@ -21,6 +21,13 @@ set -euo pipefail
 FAKE_DOCKER
 chmod +x "$FAKE_BIN/docker"
 
+cat > "$FAKE_BIN/tmux" <<'FAKE_TMUX'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'set-clipboard %s\n' "${FAKE_SET_CLIPBOARD:-on}"
+FAKE_TMUX
+chmod +x "$FAKE_BIN/tmux"
+
 assert_arg() {
     local expected="$1"
     if ! grep -Fxq "$expected" "$FAKE_LOG"; then
@@ -56,6 +63,33 @@ run_oc() {
 run_oc_in_tmux() {
     : > "$FAKE_LOG"
     FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" "$@"
+}
+
+run_oc_in_tmux_with_clipboard() {
+    local setting="$1"
+    shift
+    : > "$FAKE_LOG"
+    FAKE_DOCKER_LOG="$FAKE_LOG" FAKE_SET_CLIPBOARD="$setting" WORKSPACE="$WORKSPACE" \
+        TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" \
+        "$ROOT/oc" "$@" 2> "$TEMP_DIR/stderr"
+}
+
+assert_stderr_contains() {
+    local expected="$1"
+    if ! grep -Fq -- "$expected" "$TEMP_DIR/stderr"; then
+        printf 'missing stderr text: %s\n' "$expected" >&2
+        cat "$TEMP_DIR/stderr" >&2
+        exit 1
+    fi
+}
+
+assert_stderr_lacks() {
+    local unexpected="$1"
+    if grep -Fq -- "$unexpected" "$TEMP_DIR/stderr"; then
+        printf 'unexpected stderr text: %s\n' "$unexpected" >&2
+        cat "$TEMP_DIR/stderr" >&2
+        exit 1
+    fi
 }
 
 run_linked_oc_from_workspace() {
@@ -108,6 +142,15 @@ assert_arg "ARG=oc-session"
 run_oc_in_tmux run --no-tmux "$WORKSPACE"
 assert_arg "ARG=opencode"
 assert_not_arg "ARG=oc-session"
+
+run_oc_in_tmux_with_clipboard external run "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_not_arg "ARG=oc-session"
+assert_stderr_contains "tmux set -s set-clipboard on"
+
+run_oc_in_tmux_with_clipboard on run "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_stderr_lacks "WARNING"
 
 run_oc web "$WORKSPACE"
 assert_arg "ARG=--service-ports"

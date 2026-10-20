@@ -330,7 +330,9 @@ When `$TMUX` is already set in your shell, `./oc run` and `./pi run` skip the
 tmux session and run the agent directly, so an existing tmux session is not
 nested. Use `--no-tmux` to always run directly (the agent exiting ends the
 container), or `--tmux` to always use the tmux session. The flags must precede
-the optional workspace path.
+the optional workspace path. Your tmux server must enable `set-clipboard` for
+Copy to reach the host clipboard; see
+[Copying from OpenCode does not reach the clipboard](#copying-from-opencode-does-not-reach-the-clipboard).
 
 ## Verification
 
@@ -399,15 +401,34 @@ Ghostty, kitty, Alacritty, iTerm2, or recent Windows Terminal; WezTerm needs
 `config.enable_kitty_keyboard = true`). The `ctrl+j` key inserts a newline in
 any terminal and works as a universal fallback.
 
-### Copying from OpenCode inside tmux does not reach the clipboard
+### Copying from OpenCode does not reach the clipboard
 
 OpenCode copies with the OSC 52 escape sequence, which the host terminal turns
-into a clipboard update. tmux drops application-initiated OSC 52 by default
-because `set-clipboard` defaults to `external`. The checked in tmux
+into a clipboard update. A tmux server between OpenCode and the host terminal
+must forward that sequence. By default, tmux sets `set-clipboard` to `external`
+and drops OSC 52 from applications.
+
+If `./oc run` starts the container tmux session, the checked in tmux
 configuration sets `set-clipboard on` and enables the `clipboard` terminal
-feature so both OpenCode's copy and tmux copy-mode (`y`) reach the host
-clipboard. Rebuild the image with `./oc update` and restart the session so the
-setting applies. Verify inside tmux with:
+feature. Rebuild the image with `./oc update` and restart the session so the
+setting applies.
+
+If you run `./oc run` inside your own tmux session, the setting from your tmux
+server applies. The container tmux configuration cannot change it. Enable
+clipboard forwarding now:
+
+```bash
+tmux set -s set-clipboard on
+```
+
+To keep the setting, add this line to your tmux configuration:
+
+```tmux
+set -s set-clipboard on
+```
+
+`./oc run` prints a warning when it detects a tmux server that does not forward
+OSC 52. Verify inside tmux with:
 
 ```bash
 tmux show -s set-clipboard   # expect: on
