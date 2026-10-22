@@ -46,12 +46,20 @@ resolve_workspace() {
 }
 
 warn_tmux_clipboard() {
-    local setting
+    local clipboard="" passthrough="" missing=0
 
-    if ! setting="$(tmux show -s set-clipboard 2>/dev/null)"; then
+    if ! clipboard="$(tmux show -s set-clipboard 2>/dev/null)"; then
         return 0
     fi
-    if [[ "$setting" == "set-clipboard on" ]]; then
+    if [[ "$clipboard" != "set-clipboard on" ]]; then
+        missing=1
+    fi
+    if passthrough="$(tmux show -g allow-passthrough 2>/dev/null)"; then
+        if [[ "$passthrough" != "allow-passthrough on" ]]; then
+            missing=1
+        fi
+    fi
+    if [[ "$missing" == 0 ]]; then
         return 0
     fi
     cat >&2 <<'WARNING'
@@ -59,8 +67,10 @@ WARNING: your tmux server drops clipboard escapes from applications, so Copy
 in Pi will not reach the host clipboard.
 Enable clipboard forwarding in the current tmux server:
   tmux set -s set-clipboard on
-Add this line to your tmux configuration to keep the setting:
+  tmux set -g allow-passthrough on
+Add these lines to your tmux configuration to keep the settings:
   set -s set-clipboard on
+  set -g allow-passthrough on
 WARNING
 }
 

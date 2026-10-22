@@ -24,7 +24,17 @@ chmod +x "$FAKE_BIN/docker"
 cat > "$FAKE_BIN/tmux" <<'FAKE_TMUX'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'set-clipboard %s\n' "${FAKE_SET_CLIPBOARD:-on}"
+case "$*" in
+    *allow-passthrough*)
+        if [[ "${FAKE_ALLOW_PASSTHROUGH:-on}" == unknown ]]; then
+            exit 1
+        fi
+        printf 'allow-passthrough %s\n' "${FAKE_ALLOW_PASSTHROUGH:-on}"
+        ;;
+    *)
+        printf 'set-clipboard %s\n' "${FAKE_SET_CLIPBOARD:-on}"
+        ;;
+esac
 FAKE_TMUX
 chmod +x "$FAKE_BIN/tmux"
 
@@ -67,9 +77,11 @@ run_oc_in_tmux() {
 
 run_oc_in_tmux_with_clipboard() {
     local setting="$1"
-    shift
+    local passthrough="${2:-on}"
+    shift 2
     : > "$FAKE_LOG"
-    FAKE_DOCKER_LOG="$FAKE_LOG" FAKE_SET_CLIPBOARD="$setting" WORKSPACE="$WORKSPACE" \
+    FAKE_DOCKER_LOG="$FAKE_LOG" FAKE_SET_CLIPBOARD="$setting" \
+        FAKE_ALLOW_PASSTHROUGH="$passthrough" WORKSPACE="$WORKSPACE" \
         TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" \
         "$ROOT/oc" "$@" 2> "$TEMP_DIR/stderr"
 }
@@ -143,12 +155,20 @@ run_oc_in_tmux run --no-tmux "$WORKSPACE"
 assert_arg "ARG=opencode"
 assert_not_arg "ARG=oc-session"
 
-run_oc_in_tmux_with_clipboard external run "$WORKSPACE"
+run_oc_in_tmux_with_clipboard external on run "$WORKSPACE"
 assert_arg "ARG=opencode"
 assert_not_arg "ARG=oc-session"
 assert_stderr_contains "tmux set -s set-clipboard on"
 
-run_oc_in_tmux_with_clipboard on run "$WORKSPACE"
+run_oc_in_tmux_with_clipboard on on run "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_stderr_lacks "WARNING"
+
+run_oc_in_tmux_with_clipboard on off run "$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_stderr_contains "tmux set -g allow-passthrough on"
+
+run_oc_in_tmux_with_clipboard on unknown run "$WORKSPACE"
 assert_arg "ARG=opencode"
 assert_stderr_lacks "WARNING"
 

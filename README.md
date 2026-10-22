@@ -335,8 +335,9 @@ When `$TMUX` is already set in your shell, `./oc run` and `./pi run` skip the
 tmux session and run the agent directly, so an existing tmux session is not
 nested. Use `--no-tmux` to always run directly (the agent exiting ends the
 container), or `--tmux` to always use the tmux session. The flags must precede
-the optional workspace path. Your tmux server must enable `set-clipboard` for
-Copy to reach the host clipboard; see
+the optional workspace path. If you run `./oc run` inside your own tmux
+session, your tmux server must enable `set-clipboard` and `allow-passthrough`,
+and run tmux 3.5a or newer, for Copy to reach the host clipboard; see
 [Copying from OpenCode does not reach the clipboard](#copying-from-opencode-does-not-reach-the-clipboard).
 
 ## Verification
@@ -415,35 +416,51 @@ any terminal and works as a universal fallback.
 
 ### Copying from OpenCode does not reach the clipboard
 
+> [!IMPORTANT]
+> These host settings are required only when you run `./oc run` inside your
+> own tmux session. If `./oc run` starts the container tmux session, the image
+> handles the clipboard chain and the host needs no change.
+>
+> In a host tmux session, add both lines to your host `~/.tmux.conf`:
+>
+> ```tmux
+> set -s set-clipboard on
+> set -g allow-passthrough on
+> ```
+>
+> Your host tmux must be 3.5a or newer. `set-clipboard on` alone is not
+> enough: tmux 3.3 and newer drops OpenCode's wrapped sequence without
+> `allow-passthrough on`, and tmux 3.4 and older absorbs the sequence even
+> with `allow-passthrough on`.
+
 OpenCode copies with the OSC 52 escape sequence, which the host terminal turns
 into a clipboard update. A tmux server between OpenCode and the host terminal
 must forward that sequence. By default, tmux sets `set-clipboard` to `external`
 and drops OSC 52 from applications.
 
+Two tmux behaviors make clipboard forwarding fail beyond `set-clipboard`:
+
+- OpenCode treats any tmux version below 3.6 as legacy and wraps the clipboard
+  sequence in a tmux pass-through (DCS) wrapper. tmux 3.3 and newer drop such
+  sequences unless `allow-passthrough on` is set. Every tmux layer in the
+  chain must unwrap the sequence, so nested tmux needs the setting on both
+  layers. This is why copy works in a plain shell but fails inside tmux.
+- tmux 3.4 and older absorb pass-through-wrapped clipboard sequences even with
+  `set-clipboard on`. Run a host tmux of 3.5a or newer.
+
 If `./oc run` starts the container tmux session, the checked in tmux
-configuration sets `set-clipboard on` and enables the `clipboard` terminal
-feature. Rebuild the image with `./oc update` and restart the session so the
-setting applies.
+configuration already sets `set-clipboard on`, enables the `clipboard`
+terminal feature, and sets `allow-passthrough on` for the wrapper. Rebuild
+the image with `./oc update` and restart the session so the settings apply.
 
-If you run `./oc run` inside your own tmux session, the setting from your tmux
-server applies. The container tmux configuration cannot change it. Enable
-clipboard forwarding now:
-
-```bash
-tmux set -s set-clipboard on
-```
-
-To keep the setting, add this line to your tmux configuration:
-
-```tmux
-set -s set-clipboard on
-```
-
+If you run `./oc run` inside your own tmux session, your tmux server is in
+the chain. Apply the settings from the callout at the top of this section.
 `./oc run` prints a warning when it detects a tmux server that does not forward
 OSC 52. Verify inside tmux with:
 
 ```bash
 tmux show -s set-clipboard   # expect: on
+tmux show -g allow-passthrough   # expect: on
 printf '\033]52;c;%s\007' "$(printf hello | base64)"  # then paste: hello
 ```
 
