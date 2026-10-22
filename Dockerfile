@@ -20,7 +20,7 @@ ARG UV_VERSION=latest
 #   tmux/vim        - terminal session and editor support
 #   ripgrep         - fast search for the editor
 #   fd-find         - fast file discovery (binary is fdfind; a symlink adds fd)
-#   procps/less     - process tools and paging
+#   htop/procps/less - process tools and paging
 #   openssh-client  - SSH Git remotes
 #   lazygit         - terminal Git interface
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -31,6 +31,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         curl \
         fd-find \
         git \
+        htop \
         jq \
         less \
         openssh-client \
