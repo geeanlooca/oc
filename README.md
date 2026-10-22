@@ -420,14 +420,20 @@ into a clipboard update. A tmux server between OpenCode and the host terminal
 must forward that sequence. By default, tmux sets `set-clipboard` to `external`
 and drops OSC 52 from applications.
 
+When OpenCode detects tmux, it wraps the clipboard sequence in a tmux
+pass-through (DCS) wrapper. tmux 3.3 and newer drop such sequences unless
+pass-through is allowed, so `set-clipboard on` alone is not enough. This
+applies in and out of nested tmux, and it is why copy works in a plain shell
+but fails inside tmux.
+
 If `./oc run` starts the container tmux session, the checked in tmux
-configuration sets `set-clipboard on` and enables the `clipboard` terminal
-feature. Rebuild the image with `./oc update` and restart the session so the
-setting applies.
+configuration sets `set-clipboard on`, enables the `clipboard` terminal
+feature, and sets `allow-passthrough on` for the wrapper. Rebuild the image
+with `./oc update` and restart the session so the settings apply.
 
 If you run `./oc run` inside your own tmux session, the setting from your tmux
-server applies. The container tmux configuration cannot change it. Enable
-clipboard forwarding now:
+server applies. The container tmux configuration passes a plain OSC 52 to it,
+so your server only needs `set-clipboard on`. Enable clipboard forwarding now:
 
 ```bash
 tmux set -s set-clipboard on
