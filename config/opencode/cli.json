@@ -1,7 +1,7 @@
 {
   "$schema": "https://opencode.ai/v2/cli.json",
   "theme": {
-    "name": "catppuccin"
+    "name": "catppuccin-macchiato"
   },
   "keybinds": {
     "dialog.select.prev": "ctrl+k,up,ctrl-p",
@@ -24,6 +24,19 @@
   "session": {
     "scrollbar": false,
     "thinking": "hide",
-    "sidebar": "hide"
+    "sidebar": "hide",
+    "grouping": "auto",
+    "verbosity": "low",
+    "permissions": "prompt"
+  },
+  "tabs": {
+    "mode": "off",
+    "scope": "cwd",
+    "indicators": "status"
+  },
+  "diffs": {
+    "view": "auto",
+    "wrap": "word",
+    "tree": true
   }
 }
