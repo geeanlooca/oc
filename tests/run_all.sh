@@ -6,8 +6,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 
 SHELL_FILES=(
+    bootstrap
     oc
     pi
+    tests/test_bootstrap.sh
     tests/test_oc.sh
     tests/test_pi.sh
     tests/test_runtime_paths.sh
@@ -18,6 +20,9 @@ SHELL_FILES=(
 
 printf '== tests/test_runtime_paths.sh ==\n'
 bash tests/test_runtime_paths.sh
+
+printf '== tests/test_bootstrap.sh ==\n'
+bash tests/test_bootstrap.sh
 
 printf '== tests/test_oc.sh ==\n'
 bash tests/test_oc.sh

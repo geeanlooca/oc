@@ -40,6 +40,7 @@ upgrade, and troubleshooting guidance.
 
 ```bash
 cp .env.example .env
+./bootstrap
 ./oc update
 ./oc run [workspace]
 ./oc web [workspace]
@@ -64,10 +65,11 @@ The runner performs these steps:
 
 ```bash
 bash tests/test_runtime_paths.sh
+bash tests/test_bootstrap.sh
 bash tests/test_oc.sh
 bash tests/test_pi.sh
 bash tests/test_git_identity.sh
-bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tests/run_all.sh tools/git/git-identity
+bash -n bootstrap oc pi tests/test_bootstrap.sh tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tests/run_all.sh tools/git/git-identity
 git diff --check
 ```
 

@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${HOME:?HOME must be set}"
+
+if [[ "$#" -gt 0 ]]; then
+    printf 'Usage: ./bootstrap\n' >&2
+    exit 2
+fi
+
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_PATH" ]]; do
+    SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    if [[ "$SCRIPT_PATH" != /* ]]; then
+        SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
+    fi
+done
+ROOT="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+
+LOCAL_BIN="$HOME/.local/bin"
+MARKER="# Added by dockerized coding agents bootstrap."
+
+info() {
+    printf '%s\n' "$*"
+}
+
+warn() {
+    printf '%s\n' "$*" >&2
+}
+
+link_launcher() {
+    local name="$1"
+    local source="$ROOT/$name"
+    local target="$LOCAL_BIN/$name"
+
+    if [[ -L "$target" ]]; then
+        local current
+        current="$(readlink "$target")"
+        if [[ "$current" == "$source" ]]; then
+            info "Already linked: $target"
+            return 0
+        fi
+        warn "Refusing to replace existing link: $target -> $current"
+        return 1
+    fi
+    if [[ -e "$target" ]]; then
+        warn "Refusing to replace existing file: $target"
+        return 1
+    fi
+
+    ln -s "$source" "$target"
+    info "Linked $target -> $source"
+}
+
+path_has_local_bin() {
+    case ":${PATH:-}:" in
+        *":$LOCAL_BIN:"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+shell_rc_file() {
+    case "${SHELL:-}" in
+        */zsh) printf '%s\n' "$HOME/.zshrc" ;;
+        */bash) printf '%s\n' "$HOME/.bashrc" ;;
+        *) printf '%s\n' "$HOME/.profile" ;;
+    esac
+}
+
+configure_path() {
+    if path_has_local_bin; then
+        info "PATH already contains $LOCAL_BIN"
+        return 0
+    fi
+
+    local rc
+    rc="$(shell_rc_file)"
+
+    if [[ -f "$rc" ]] && grep -Fq -- "$MARKER" "$rc"; then
+        info "PATH block already present in $rc"
+        info "Restart your shell or run: source \"$rc\""
+        return 0
+    fi
+
+    cat >> "$rc" <<'PATH_BLOCK'
+
+# Added by dockerized coding agents bootstrap.
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+PATH_BLOCK
+
+    info "Added $LOCAL_BIN to PATH in $rc"
+    info "Restart your shell or run: source \"$rc\""
+}
+
+tmux_config_file() {
+    if [[ -f "$HOME/.config/tmux/tmux.conf" ]]; then
+        printf '%s\n' "$HOME/.config/tmux/tmux.conf"
+    else
+        printf '%s\n' "$HOME/.tmux.conf"
+    fi
+}
+
+configure_tmux() {
+    if ! command -v tmux >/dev/null 2>&1; then
+        info "tmux is not installed; skipped tmux configuration."
+        return 0
+    fi
+
+    local conf
+    conf="$(tmux_config_file)"
+    mkdir -p "$(dirname "$conf")"
+    touch "$conf"
+
+    local directives=(
+        "set -g extended-keys on"
+        "set -as terminal-features ',*:extkeys'"
+        "set -s set-clipboard on"
+        "set -as terminal-features ',xterm*:clipboard'"
+        "set -g allow-passthrough on"
+    )
+    local missing=()
+    local directive
+    for directive in "${directives[@]}"; do
+        if ! grep -Fxq -- "$directive" "$conf"; then
+            missing+=("$directive")
+        fi
+    done
+
+    if [[ "${#missing[@]}" -eq 0 ]]; then
+        info "tmux configuration already present in $conf"
+        return 0
+    fi
+
+    {
+        if ! grep -Fq -- "$MARKER" "$conf"; then
+            printf '\n%s\n' "$MARKER"
+        fi
+        printf '%s\n' "${missing[@]}"
+    } >> "$conf"
+
+    info "Updated tmux configuration: $conf"
+    info "Reload a running tmux server with: tmux source-file \"$conf\""
+}
+
+mkdir -p "$LOCAL_BIN"
+link_launcher oc
+link_launcher pi
+configure_path
+configure_tmux
+
+info "Bootstrap complete."

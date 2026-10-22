@@ -26,6 +26,24 @@ cp .env.example .env
 Add provider credentials to `.env`. The file is ignored by Git and must never be
 committed.
 
+### Install the launchers
+
+Link `oc` and `pi` into `~/.local/bin` and add that directory to `PATH`:
+
+```bash
+./bootstrap
+```
+
+The script is idempotent and refuses to replace an existing file or link. It
+selects `~/.zshrc`, `~/.bashrc`, or `~/.profile` from `$SHELL`, then prints the
+file to reload. After the reload, run `oc` or `pi` from any directory.
+
+If `tmux` is installed, the script also adds the host-side clipboard and
+extended-key settings to the active tmux configuration. It uses
+`~/.config/tmux/tmux.conf` when that file exists, otherwise `~/.tmux.conf`.
+Reload a running tmux server with `tmux source-file <file>`. Clipboard
+forwarding still requires tmux 3.5a or newer.
+
 ### Multiple containers
 
 Each session container starts its own private OpenCode server. The checked-in
@@ -352,10 +370,11 @@ The script runs the launcher tests and shell checks without a Docker daemon:
 
 ```bash
 bash tests/test_runtime_paths.sh
+bash tests/test_bootstrap.sh
 bash tests/test_oc.sh
 bash tests/test_pi.sh
 bash tests/test_git_identity.sh
-bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tests/run_all.sh tools/git/git-identity
+bash -n bootstrap oc pi tests/test_bootstrap.sh tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tests/run_all.sh tools/git/git-identity
 git diff --check
 ```
 
