@@ -335,9 +335,9 @@ When `$TMUX` is already set in your shell, `./oc run` and `./pi run` skip the
 tmux session and run the agent directly, so an existing tmux session is not
 nested. Use `--no-tmux` to always run directly (the agent exiting ends the
 container), or `--tmux` to always use the tmux session. The flags must precede
-the optional workspace path. Your tmux server must enable `set-clipboard` and
-`allow-passthrough`, and run tmux 3.5a or newer, for Copy to reach the host
-clipboard; see
+the optional workspace path. If you run `./oc run` inside your own tmux
+session, your tmux server must enable `set-clipboard` and `allow-passthrough`,
+and run tmux 3.5a or newer, for Copy to reach the host clipboard; see
 [Copying from OpenCode does not reach the clipboard](#copying-from-opencode-does-not-reach-the-clipboard).
 
 ## Verification
@@ -417,8 +417,11 @@ any terminal and works as a universal fallback.
 ### Copying from OpenCode does not reach the clipboard
 
 > [!IMPORTANT]
-> If you run `./oc run` inside your own tmux session, add both lines to your
-> host `~/.tmux.conf`:
+> These host settings are required only when you run `./oc run` inside your
+> own tmux session. If `./oc run` starts the container tmux session, the image
+> handles the clipboard chain and the host needs no change.
+>
+> In a host tmux session, add both lines to your host `~/.tmux.conf`:
 >
 > ```tmux
 > set -s set-clipboard on
