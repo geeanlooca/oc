@@ -59,6 +59,8 @@ assert_contains Dockerfile 'runuser -u node -- env HOME=/home/node uv --version'
 assert_contains docker-compose.yml 'UV_VERSION: ${UV_VERSION:-latest}'
 assert_contains .env.example 'UV_VERSION=latest'
 assert_contains docker-compose.yml 'XDG_STATE_HOME: /home/node/.local/state'
+assert_contains docker-compose.yml 'COLORTERM: ${COLORTERM-truecolor}'
+assert_contains tools/tmux/tmux.conf "set -as terminal-features ',*:RGB'"
 assert_contains docker-compose.yml 'opencode_state_v2:/home/node/.local/state'
 assert_contains Dockerfile '@opencode/cli@${OPENCODE_VERSION}'
 assert_contains Dockerfile 'ARG PI_VERSION=latest'

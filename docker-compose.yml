@@ -91,6 +91,10 @@ x-opencode-base: &opencode-base
 
   environment:
     HOME: /home/node
+    # Docker forwards TERM but not COLORTERM. Without it, OpenCode and Pi
+    # write 256-color approximations of their 24-bit themes. Set COLORTERM=
+    # in .env to turn truecolor off.
+    COLORTERM: ${COLORTERM-truecolor}
     # Git identity for automatic commits. Set both in .env; the entrypoint
     # writes them to /home/node/.gitconfig on startup.
     GIT_USER_NAME: ${GIT_USER_NAME:-}

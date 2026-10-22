@@ -423,6 +423,33 @@ workaround, run:
 docker compose run --rm -e LANG=C.UTF-8 opencode tmux new-session -A -s opencode opencode
 ```
 
+### OpenCode colors look dull inside the container tmux
+
+OpenCode and Pi use 24-bit color when `COLORTERM` is `truecolor`. Docker
+forwards `TERM` but not `COLORTERM`. Without it, the container tmux passes no
+truecolor hint and the agents write 256-color approximations of their themes.
+
+The Compose file sets `COLORTERM=truecolor` by default. To turn truecolor off,
+set `COLORTERM=` in `.env`. This change needs no image rebuild: restart
+`./oc run`.
+
+If colors stay wrong, check the client inside the container:
+
+```bash
+printf '%s\n' "$COLORTERM"
+tmux display -p '#{client_termfeatures}'
+```
+
+The second command must list `RGB`. If it does not, add this line to the tmux
+configuration that runs outside the container:
+
+```tmux
+set -as terminal-features ',*:RGB'
+```
+
+The checked-in container tmux configuration also carries this line. Rebuild the
+image with `./oc update` if your image predates it.
+
 ### Shift+Enter and Ctrl+Enter submit the prompt instead of inserting a newline
 
 Legacy terminals send the same bytes for Enter and for Shift/Ctrl+Enter, and
