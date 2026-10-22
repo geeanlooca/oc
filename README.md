@@ -335,8 +335,9 @@ When `$TMUX` is already set in your shell, `./oc run` and `./pi run` skip the
 tmux session and run the agent directly, so an existing tmux session is not
 nested. Use `--no-tmux` to always run directly (the agent exiting ends the
 container), or `--tmux` to always use the tmux session. The flags must precede
-the optional workspace path. Your tmux server must enable `set-clipboard` for
-Copy to reach the host clipboard; see
+the optional workspace path. Your tmux server must enable `set-clipboard` and
+`allow-passthrough`, and run tmux 3.5a or newer, for Copy to reach the host
+clipboard; see
 [Copying from OpenCode does not reach the clipboard](#copying-from-opencode-does-not-reach-the-clipboard).
 
 ## Verification
@@ -415,6 +416,20 @@ any terminal and works as a universal fallback.
 
 ### Copying from OpenCode does not reach the clipboard
 
+> [!IMPORTANT]
+> If you run `./oc run` inside your own tmux session, add both lines to your
+> host `~/.tmux.conf`:
+>
+> ```tmux
+> set -s set-clipboard on
+> set -g allow-passthrough on
+> ```
+>
+> Your host tmux must be 3.5a or newer. `set-clipboard on` alone is not
+> enough: tmux 3.3 and newer drops OpenCode's wrapped sequence without
+> `allow-passthrough on`, and tmux 3.4 and older absorbs the sequence even
+> with `allow-passthrough on`.
+
 OpenCode copies with the OSC 52 escape sequence, which the host terminal turns
 into a clipboard update. A tmux server between OpenCode and the host terminal
 must forward that sequence. By default, tmux sets `set-clipboard` to `external`
@@ -436,20 +451,7 @@ terminal feature, and sets `allow-passthrough on` for the wrapper. Rebuild
 the image with `./oc update` and restart the session so the settings apply.
 
 If you run `./oc run` inside your own tmux session, your tmux server is in
-the chain and needs both settings. Enable them now:
-
-```bash
-tmux set -s set-clipboard on
-tmux set -g allow-passthrough on
-```
-
-To keep the settings, add these lines to your tmux configuration:
-
-```tmux
-set -s set-clipboard on
-set -g allow-passthrough on
-```
-
+the chain. Apply the settings from the callout at the top of this section.
 `./oc run` prints a warning when it detects a tmux server that does not forward
 OSC 52. Verify inside tmux with:
 
