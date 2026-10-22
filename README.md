@@ -101,11 +101,14 @@ with `OPENCODE_WEB_PORT=4097` in `.env`. The server is password protected: set
 `OPENCODE_SERVER_PASSWORD` in `.env` for a stable password, or leave it unset and
 use the generated password the server prints on startup.
 
-Check the installed version:
+Check the installed versions:
 
 ```bash
 ./oc version
 ```
+
+The command prints the OpenCode, Pi, and uv versions. It needs no workspace
+and works from any directory.
 
 ### TUI navigation
 
@@ -175,11 +178,13 @@ shadow Pi's real config. See the [Pi configuration docs](https://pi.dev/docs/con
 for every supported file, including `keybindings.json`, `mcp.json`, and
 `APPEND_SYSTEM.md`, which can be mounted the same way when needed.
 
-Check the installed version:
+Check the installed versions:
 
 ```bash
 ./pi version
 ```
+
+The output is the same as `./oc version` and lists OpenCode, Pi, and uv.
 
 ## Upgrading OpenCode, Pi, and uv
 
@@ -336,14 +341,21 @@ Copy to reach the host clipboard; see
 
 ## Verification
 
-Run the launcher tests and shell checks without a Docker daemon:
+Run every check with one command:
+
+```bash
+bash tests/run_all.sh
+```
+
+The script runs the launcher tests and shell checks without a Docker daemon:
 
 ```bash
 bash tests/test_runtime_paths.sh
 bash tests/test_oc.sh
 bash tests/test_pi.sh
 bash tests/test_git_identity.sh
-bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tools/git/git-identity
+bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tests/run_all.sh tools/git/git-identity
+git diff --check
 ```
 
 With Docker available, validate the rendered Compose file and image:

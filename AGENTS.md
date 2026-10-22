@@ -57,11 +57,17 @@ rebuilds the same shared image with a different Pi version. Normal `run` and
 Run the relevant checks after changes:
 
 ```bash
+bash tests/run_all.sh
+```
+
+The runner performs these steps:
+
+```bash
 bash tests/test_runtime_paths.sh
 bash tests/test_oc.sh
 bash tests/test_pi.sh
 bash tests/test_git_identity.sh
-bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tools/git/git-identity
+bash -n oc pi tests/test_oc.sh tests/test_pi.sh tests/test_runtime_paths.sh tests/test_git_identity.sh tests/run_all.sh tools/git/git-identity
 git diff --check
 ```
 
