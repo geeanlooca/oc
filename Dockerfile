@@ -10,6 +10,7 @@
 FROM node:lts-trixie
 
 ARG FZF_VERSION=0.74.3
+ARG LAZYGIT_VERSION=0.66.2
 ARG UV_VERSION=latest
 
 # Install system and CLI tools. BuildKit cache mounts keep downloaded packages
@@ -21,6 +22,7 @@ ARG UV_VERSION=latest
 #   fd-find         - fast file discovery (binary is fdfind; a symlink adds fd)
 #   procps/less     - process tools and paging
 #   openssh-client  - SSH Git remotes
+#   lazygit         - terminal Git interface
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
@@ -43,13 +45,16 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
-        amd64) fzf_arch="amd64" ;; \
-        arm64) fzf_arch="arm64" ;; \
-        *) echo "Unsupported fzf architecture: $arch" >&2; exit 1 ;; \
+        amd64) fzf_arch="amd64"; lazygit_arch="x86_64" ;; \
+        arm64) fzf_arch="arm64"; lazygit_arch="arm64" ;; \
+        *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
        esac \
     && wget -qO /tmp/fzf.tar.gz "https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}/fzf-${FZF_VERSION}-linux_${fzf_arch}.tar.gz" \
     && tar -xzf /tmp/fzf.tar.gz -C /usr/local/bin fzf \
     && rm /tmp/fzf.tar.gz \
+    && wget -qO /tmp/lazygit.tar.gz "https://github.com/jesseduffield/lazygit/releases/download/v${LAZYGIT_VERSION}/lazygit_${LAZYGIT_VERSION}_linux_${lazygit_arch}.tar.gz" \
+    && tar -xzf /tmp/lazygit.tar.gz -C /usr/local/bin lazygit \
+    && rm /tmp/lazygit.tar.gz \
     && if [ -z "$UV_VERSION" ] || [ "$UV_VERSION" = "latest" ]; then uv_spec=uv; else uv_spec="uv==$UV_VERSION"; fi \
     && PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "$uv_spec" \
     && mkdir -p /opt/venv \

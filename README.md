@@ -220,7 +220,7 @@ Refresh the agent tools with a fast update:
 
 This rebuilds the agent layer and installs the versions selected by
 `OPENCODE_VERSION` and `PI_VERSION`. It reuses the cached base image, system
-packages, uv, fzf, and terminal plugins. It does not pull the base image. A
+packages, uv, fzf, lazygit, and terminal plugins. It does not pull the base image. A
 `latest` value resolves to the newest release. A pinned value stays unchanged.
 
 To refresh the base image and reinstall every layer, run:
@@ -334,8 +334,9 @@ The company CA is installed while building the image. After changing
 
 ## Terminal Tools
 
-The image includes tmux, Vim, ripgrep, fzf, jq, curl, fd, less, openssh-client,
-and procps. The checked-in tmux and Vim configurations are installed together
+The image includes tmux, Vim, ripgrep, fzf, lazygit, jq, curl, fd, less,
+openssh-client, and procps. Run `lazygit` inside the container to browse and
+commit changes in the workspace. The checked-in tmux and Vim configurations are installed together
 with TPM, Vundle, and their declared plugins during the image build. After
 changing files under `tools/` or changing plugin declarations, run
 `./oc update` to rebuild the changed layers.
