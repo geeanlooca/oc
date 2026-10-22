@@ -45,6 +45,25 @@ resolve_workspace() {
     cd "$requested" && pwd -P
 }
 
+warn_tmux_clipboard() {
+    local setting
+
+    if ! setting="$(tmux show -s set-clipboard 2>/dev/null)"; then
+        return 0
+    fi
+    if [[ "$setting" == "set-clipboard on" ]]; then
+        return 0
+    fi
+    cat >&2 <<'WARNING'
+WARNING: your tmux server drops clipboard escapes from applications, so Copy
+in Pi will not reach the host clipboard.
+Enable clipboard forwarding in the current tmux server:
+  tmux set -s set-clipboard on
+Add this line to your tmux configuration to keep the setting:
+  set -s set-clipboard on
+WARNING
+}
+
 run_service() {
     local service="$1"
     shift
@@ -86,6 +105,9 @@ case "$command" in
                 *) break ;;
             esac
         done
+        if [[ -n "${TMUX:-}" ]]; then
+            warn_tmux_clipboard
+        fi
         run_service pi "$@"
         ;;
     update)
