@@ -139,9 +139,9 @@ case "$command" in
             usage
             exit 2
         fi
-        resolved_workspace="$(resolve_workspace "${WORKSPACE:-$PWD}")"
-        export WORKSPACE="$resolved_workspace"
-        exec "${COMPOSE[@]}" run --rm --no-deps pi pi --version
+        resolved_workspace="$(resolve_workspace "${WORKSPACE:-$PWD}" 2>/dev/null || true)"
+        export WORKSPACE="${resolved_workspace:-$ROOT/workspace}"
+        exec "${COMPOSE[@]}" run --rm --no-deps pi sh -c 'for tool in opencode pi uv; do printf "%s: %s\n" "$tool" "$($tool --version)"; done'
         ;;
     help|-h|--help)
         usage >&1

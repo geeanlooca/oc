@@ -185,7 +185,13 @@ assert_arg "ARG=--no-cache"
 run_oc version
 assert_arg "ARG=--no-deps"
 assert_arg "ARG=opencode"
-assert_arg "ARG=--version"
+assert_arg "ARG=sh"
+assert_arg "ARG=-c"
+assert_arg_prefix "ARG=for tool in opencode pi uv"
+
+rm -f "$FAKE_LOG"
+FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$TEMP_DIR/missing" PATH="$FAKE_BIN:$PATH" "$ROOT/oc" version
+assert_arg "WORKSPACE=$ROOT/workspace"
 
 run_linked_oc_from_workspace run .
 assert_arg "WORKSPACE=$WORKSPACE"
