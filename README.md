@@ -34,9 +34,11 @@ Link `oc` and `pi` into `~/.local/bin` and add that directory to `PATH`:
 ./bootstrap
 ```
 
-The script is idempotent and refuses to replace an existing file or link. It
-selects `~/.zshrc`, `~/.bashrc`, or `~/.profile` from `$SHELL`, then prints the
-file to reload. After the reload, run `oc` or `pi` from any directory.
+The script is idempotent. If a launcher path already exists, the script asks
+before it replaces the file or link. Pass `--force` to replace existing files
+or links without a prompt. The script never removes a directory. It selects
+`~/.zshrc`, `~/.bashrc`, or `~/.profile` from `$SHELL`, then prints the file to
+reload. After the reload, run `oc` or `pi` from any directory.
 
 If `tmux` is installed, the script also adds the host-side clipboard and
 extended-key settings to the active tmux configuration. It uses

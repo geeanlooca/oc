@@ -3,11 +3,6 @@ set -euo pipefail
 
 : "${HOME:?HOME must be set}"
 
-if [[ "$#" -gt 0 ]]; then
-    printf 'Usage: ./bootstrap\n' >&2
-    exit 2
-fi
-
 SCRIPT_PATH="${BASH_SOURCE[0]}"
 while [[ -L "$SCRIPT_PATH" ]]; do
     SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
@@ -21,12 +16,39 @@ ROOT="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd -P)"
 LOCAL_BIN="$HOME/.local/bin"
 MARKER="# Added by dockerized coding agents bootstrap."
 
+usage() {
+    cat <<'USAGE'
+Usage:
+  ./bootstrap [--force]
+
+Link the oc and pi launchers into ~/.local/bin, add that directory to PATH,
+and configure tmux when it is installed.
+
+  --force  Replace existing files or links without asking.
+USAGE
+}
+
 info() {
     printf '%s\n' "$*"
 }
 
 warn() {
     printf '%s\n' "$*" >&2
+}
+
+confirm() {
+    local question="$1"
+    local answer
+
+    printf '%s [y/N] ' "$question" >&2
+    if ! IFS= read -r answer; then
+        printf '\n' >&2
+        return 1
+    fi
+    case "$answer" in
+        [yY]|[yY][eE][sS]) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 link_launcher() {
@@ -41,12 +63,26 @@ link_launcher() {
             info "Already linked: $target"
             return 0
         fi
-        warn "Refusing to replace existing link: $target -> $current"
-        return 1
+        if [[ "$force" == 0 ]] && \
+            ! confirm "Replace existing link $target -> $current?"; then
+            info "Kept existing link: $target"
+            return 0
+        fi
+    elif [[ -e "$target" ]]; then
+        if [[ -d "$target" ]]; then
+            warn "Refusing to replace directory: $target"
+            return 1
+        fi
+        if [[ "$force" == 0 ]] && \
+            ! confirm "Replace existing file $target with a link to $source?"; then
+            info "Kept existing file: $target"
+            return 0
+        fi
     fi
-    if [[ -e "$target" ]]; then
-        warn "Refusing to replace existing file: $target"
-        return 1
+
+    if [[ -e "$target" || -L "$target" ]]; then
+        rm -f -- "$target"
+        info "Replaced $target"
     fi
 
     ln -s "$source" "$target"
@@ -145,6 +181,15 @@ configure_tmux() {
     info "Updated tmux configuration: $conf"
     info "Reload a running tmux server with: tmux source-file \"$conf\""
 }
+
+force=0
+while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+        --force) force=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
 
 mkdir -p "$LOCAL_BIN"
 link_launcher oc

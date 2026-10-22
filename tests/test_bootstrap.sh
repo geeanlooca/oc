@@ -16,7 +16,7 @@ make_bin() {
     local dir="$1"
     local tool
     mkdir -p "$dir"
-    for tool in bash cat dirname grep ln mkdir readlink touch; do
+    for tool in bash cat dirname grep ln mkdir readlink rm touch; do
         ln -s "$(command -v "$tool")" "$dir/$tool"
     done
 }
@@ -34,7 +34,8 @@ run_bootstrap() {
     local home="$1"
     local shell="$2"
     local path="$3"
-    HOME="$home" SHELL="$shell" PATH="$path" bash "$ROOT/bootstrap"
+    shift 3
+    HOME="$home" SHELL="$shell" PATH="$path" bash "$ROOT/bootstrap" "$@"
 }
 
 assert_link() {
@@ -71,6 +72,14 @@ assert_missing() {
     local path="$1"
     if [[ -e "$path" || -L "$path" ]]; then
         fail "unexpected path exists: $path"
+    fi
+}
+
+assert_lacks() {
+    local file="$1"
+    local unexpected="$2"
+    if grep -Fq -- "$unexpected" "$file"; then
+        fail "unexpected text in $file: $unexpected"
     fi
 }
 
@@ -119,23 +128,61 @@ assert_missing "$HOME_PROFILE/.zshrc"
 HOME_CONFLICT="$TEMP_DIR/home-conflict"
 mkdir -p "$HOME_CONFLICT/.local/bin"
 printf 'keep me\n' > "$HOME_CONFLICT/.local/bin/oc"
-if run_bootstrap "$HOME_CONFLICT" /bin/bash "$BIN_NO_TMUX" > "$TEMP_DIR/conflict.out" 2>&1; then
-    fail "conflicting file was accepted"
-fi
+printf 'n\n' | HOME="$HOME_CONFLICT" SHELL=/bin/bash PATH="$BIN_NO_TMUX" \
+    bash "$ROOT/bootstrap" > "$TEMP_DIR/conflict-decline.out" 2>&1
 if [[ "$(cat "$HOME_CONFLICT/.local/bin/oc")" != "keep me" ]]; then
-    fail "conflicting file was changed"
+    fail "declined file was changed"
 fi
-assert_missing "$HOME_CONFLICT/.local/bin/pi"
-assert_missing "$HOME_CONFLICT/.bashrc"
+assert_contains "$TEMP_DIR/conflict-decline.out" "Kept existing file"
+assert_link "$HOME_CONFLICT/.local/bin/pi" "$ROOT/pi"
+
+HOME_CONFLICT_ACCEPT="$TEMP_DIR/home-conflict-accept"
+mkdir -p "$HOME_CONFLICT_ACCEPT/.local/bin"
+printf 'keep me\n' > "$HOME_CONFLICT_ACCEPT/.local/bin/oc"
+printf 'y\n' | HOME="$HOME_CONFLICT_ACCEPT" SHELL=/bin/bash PATH="$BIN_NO_TMUX" \
+    bash "$ROOT/bootstrap" > "$TEMP_DIR/conflict-accept.out" 2>&1
+assert_link "$HOME_CONFLICT_ACCEPT/.local/bin/oc" "$ROOT/oc"
+assert_contains "$TEMP_DIR/conflict-accept.out" "Replaced"
+
+HOME_CONFLICT_EOF="$TEMP_DIR/home-conflict-eof"
+mkdir -p "$HOME_CONFLICT_EOF/.local/bin"
+printf 'keep me\n' > "$HOME_CONFLICT_EOF/.local/bin/oc"
+HOME="$HOME_CONFLICT_EOF" SHELL=/bin/bash PATH="$BIN_NO_TMUX" \
+    bash "$ROOT/bootstrap" < /dev/null > "$TEMP_DIR/conflict-eof.out" 2>&1
+if [[ "$(cat "$HOME_CONFLICT_EOF/.local/bin/oc")" != "keep me" ]]; then
+    fail "file was changed without confirmation"
+fi
+
+HOME_FORCE="$TEMP_DIR/home-force"
+mkdir -p "$HOME_FORCE/.local/bin"
+printf 'keep me\n' > "$HOME_FORCE/.local/bin/oc"
+run_bootstrap "$HOME_FORCE" /bin/bash "$BIN_NO_TMUX" --force > "$TEMP_DIR/force.out"
+assert_link "$HOME_FORCE/.local/bin/oc" "$ROOT/oc"
+assert_link "$HOME_FORCE/.local/bin/pi" "$ROOT/pi"
+assert_contains "$TEMP_DIR/force.out" "Replaced"
+assert_lacks "$TEMP_DIR/force.out" "Replace existing"
 
 HOME_LINK_CONFLICT="$TEMP_DIR/home-link-conflict"
 mkdir -p "$HOME_LINK_CONFLICT/.local/bin"
 ln -s "$TEMP_DIR/elsewhere" "$HOME_LINK_CONFLICT/.local/bin/oc"
-if run_bootstrap "$HOME_LINK_CONFLICT" /bin/bash "$BIN_NO_TMUX" > "$TEMP_DIR/link-conflict.out" 2>&1; then
-    fail "conflicting symlink was accepted"
-fi
+printf 'n\n' | HOME="$HOME_LINK_CONFLICT" SHELL=/bin/bash PATH="$BIN_NO_TMUX" \
+    bash "$ROOT/bootstrap" > "$TEMP_DIR/link-conflict-decline.out" 2>&1
 if [[ "$(readlink "$HOME_LINK_CONFLICT/.local/bin/oc")" != "$TEMP_DIR/elsewhere" ]]; then
-    fail "conflicting symlink was changed"
+    fail "declined symlink was changed"
+fi
+assert_contains "$TEMP_DIR/link-conflict-decline.out" "Kept existing link"
+
+run_bootstrap "$HOME_LINK_CONFLICT" /bin/bash "$BIN_NO_TMUX" --force > "$TEMP_DIR/link-conflict-force.out"
+assert_link "$HOME_LINK_CONFLICT/.local/bin/oc" "$ROOT/oc"
+assert_lacks "$TEMP_DIR/link-conflict-force.out" "Replace existing link"
+
+HOME_DIRECTORY_CONFLICT="$TEMP_DIR/home-directory-conflict"
+mkdir -p "$HOME_DIRECTORY_CONFLICT/.local/bin/oc"
+if run_bootstrap "$HOME_DIRECTORY_CONFLICT" /bin/bash "$BIN_NO_TMUX" --force > "$TEMP_DIR/directory-conflict.out" 2>&1; then
+    fail "directory was replaced"
+fi
+if [[ ! -d "$HOME_DIRECTORY_CONFLICT/.local/bin/oc" ]]; then
+    fail "directory was removed"
 fi
 
 HOME_TMUX="$TEMP_DIR/home-tmux"
@@ -170,6 +217,20 @@ assert_contains "$HOME_TMUX_XDG/.config/tmux/tmux.conf" "set -g mouse on"
 assert_contains "$HOME_TMUX_XDG/.config/tmux/tmux.conf" "$MARKER"
 assert_contains "$HOME_TMUX_XDG/.config/tmux/tmux.conf" "set -s set-clipboard on"
 assert_missing "$HOME_TMUX_XDG/.tmux.conf"
+
+HOME_USAGE="$TEMP_DIR/home-usage"
+mkdir -p "$HOME_USAGE"
+HOME="$HOME_USAGE" SHELL=/bin/bash PATH="$BIN_NO_TMUX" \
+    bash "$ROOT/bootstrap" --help > "$TEMP_DIR/help.out"
+assert_contains "$TEMP_DIR/help.out" "Usage:"
+assert_contains "$TEMP_DIR/help.out" "--force"
+assert_missing "$HOME_USAGE/.local/bin/oc"
+
+if HOME="$HOME_USAGE" SHELL=/bin/bash PATH="$BIN_NO_TMUX" \
+    bash "$ROOT/bootstrap" --unknown > "$TEMP_DIR/unknown.out" 2>&1; then
+    fail "unknown argument was accepted"
+fi
+assert_contains "$TEMP_DIR/unknown.out" "Usage:"
 
 HOME_SYMLINK="$TEMP_DIR/home-symlink"
 mkdir -p "$HOME_SYMLINK"
