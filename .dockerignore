@@ -1,7 +1,6 @@
 .git
 .env
 .env.*
-node_modules
-config/node_modules
+**/node_modules
 workspace
 docs/superpowers
