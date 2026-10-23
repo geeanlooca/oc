@@ -96,6 +96,12 @@ environment form is useful for scripts or selecting a different project:
 WORKSPACE=../project ./oc run
 ```
 
+Resume the last session in the current workspace:
+
+```bash
+./oc run -c
+```
+
 Run a one-shot prompt:
 
 ```bash

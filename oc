@@ -80,7 +80,8 @@ run_service() {
     shift
     local workspace_arg="${WORKSPACE:-$PWD}"
 
-    if [[ "$#" -gt 0 ]]; then
+    # Treat a leading flag as an OpenCode argument, not a workspace path.
+    if [[ "$#" -gt 0 && "$1" != -* ]]; then
         workspace_arg="$1"
         shift
     fi

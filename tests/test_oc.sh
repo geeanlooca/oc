@@ -155,6 +155,27 @@ run_oc_in_tmux run --no-tmux "$WORKSPACE"
 assert_arg "ARG=opencode"
 assert_not_arg "ARG=oc-session"
 
+run_oc run -c
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=oc-session"
+assert_arg "ARG=-c"
+
+run_oc run --no-tmux -c
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=opencode"
+assert_arg "ARG=-c"
+assert_not_arg "ARG=oc-session"
+
+run_oc run "$WORKSPACE" -c
+assert_arg "WORKSPACE=$WORKSPACE"
+assert_arg "ARG=oc-session"
+assert_arg "ARG=-c"
+
+run_oc_in_tmux run -c
+assert_arg "ARG=opencode"
+assert_arg "ARG=-c"
+assert_not_arg "ARG=oc-session"
+
 run_oc_in_tmux_with_clipboard external on run "$WORKSPACE"
 assert_arg "ARG=opencode"
 assert_not_arg "ARG=oc-session"
