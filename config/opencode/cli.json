@@ -8,8 +8,8 @@
   ],
   "keybinds": {
     "session.list": "alt+l,<leader>l",
-    "dialog.select.prev": "ctrl+k,up,ctrl-p",
-    "dialog.select.next": "ctrl+j,down,ctrl-n",
+    "dialog.select.prev": "ctrl+k,up,ctrl-p,alt+k",
+    "dialog.select.next": "ctrl+j,down,ctrl-n,alt+j",
     "session.line.down": "alt+j,ctrl+alt+e",
     "session.line.up": "alt+k,ctrl+alt+y",
     "session.half.page.down": "alt+d,ctrl+alt+d",

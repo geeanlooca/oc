@@ -151,9 +151,12 @@ an Alt-prefixed vim layer because the prompt keeps keyboard focus.
 | Open last session in this workspace | `Alt+O` |
 | List sessions in this workspace | `Alt+L`, `Ctrl+X` then `L` |
 | Open recent sessions and projects | `Ctrl+O` |
+| Move menu selection | `Alt+J` / `Alt+K` |
 
 The Alt bindings replace the `Alt+F`, `Alt+B`, and `Alt+D` prompt word
-shortcuts. Use `Alt+Right`, `Alt+Left`, and `Alt+Delete` instead.
+shortcuts. Use `Alt+Right`, `Alt+Left`, and `Alt+Delete` instead. The same
+`Alt+J` and `Alt+K` keys move the selection in the session list, settings, and
+other list dialogs.
 
 The session list shows the current workspace because `tabs.scope` is `cwd`.
 Press `Ctrl+A` in the list to toggle all projects. The last-session shortcut
