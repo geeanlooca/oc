@@ -12,12 +12,26 @@ export default Plugin.define({
           group: "Session",
           bind: "alt+o",
           palette: true,
-          run() {
+          async run() {
             const location = context.location ?? context.data.location.default()
-            const session = context.data.session
-              .list()
-              .find((item) => !item.parentID && item.location.directory === location.directory)
+            const response = await context.client.session
+              .list({
+                directory: location.directory,
+                limit: 1,
+                order: "desc",
+                parentID: null,
+              })
+              .catch(() => undefined)
 
+            if (!response) {
+              context.ui.toast.show({
+                message: "Could not load sessions",
+                variant: "error",
+              })
+              return
+            }
+
+            const session = response.data?.[0]
             if (!session) {
               context.ui.toast.show({
                 message: "No sessions in this workspace",
