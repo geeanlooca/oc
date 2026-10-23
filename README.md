@@ -142,9 +142,17 @@ an Alt-prefixed vim layer because the prompt keeps keyboard focus.
 | Scroll one page | `Alt+F` / `Alt+B`, `PageDown` / `PageUp` |
 | First / last message | `Alt+G` / `Alt+Shift+G`, `Home` / `End` |
 | Next / previous user message | `Alt+N` / `Alt+P` |
+| Open last session in this workspace | `Alt+O` |
+| List sessions in this workspace | `Alt+L`, `Ctrl+X` then `L` |
+| Open recent sessions and projects | `Ctrl+O` |
 
 The Alt bindings replace the `Alt+F`, `Alt+B`, and `Alt+D` prompt word
 shortcuts. Use `Alt+Right`, `Alt+Left`, and `Alt+Delete` instead.
+
+The session list shows the current workspace because `tabs.scope` is `cwd`.
+Press `Ctrl+A` in the list to toggle all projects. The last-session shortcut
+comes from `config/opencode/plugins/last-session/` and opens the newest root
+session for the workspace.
 
 ## Pi
 

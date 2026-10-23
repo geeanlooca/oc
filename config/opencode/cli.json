@@ -3,7 +3,11 @@
   "theme": {
     "name": "catppuccin-macchiato"
   },
+  "plugins": [
+    "./plugins/last-session"
+  ],
   "keybinds": {
+    "session.list": "alt+l,<leader>l",
     "dialog.select.prev": "ctrl+k,up,ctrl-p",
     "dialog.select.next": "ctrl+j,down,ctrl-n",
     "session.line.down": "alt+j,ctrl+alt+e",
