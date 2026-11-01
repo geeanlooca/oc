@@ -77,9 +77,9 @@ RUN runuser -u node -- env HOME=/home/node uv --version
 # C.UTF-8 is built into Debian glibc; no locales package needed.
 ENV LANG=C.UTF-8
 
-# Trust the company CA at build time so every subsequent RUN also trusts it.
-# The COPY requires this file; the build fails if it is absent.
-COPY exampleCA.crt /usr/local/share/ca-certificates/company.crt
+# Trust optional custom CA certificates. Put .crt files in certs/.
+# An empty directory is valid; update-ca-certificates then adds nothing.
+COPY certs/ /usr/local/share/ca-certificates/
 RUN update-ca-certificates
 
 # Install the terminal configuration and plugin managers for the runtime user.

@@ -346,8 +346,12 @@ by UID 1000, the default UID of the image's `node` user. Docker Desktop usually
 handles this mapping automatically; on native Linux, adjust the directory
 ownership or permissions if writes are denied.
 
-The company CA is installed while building the image. After changing
-`exampleCA.crt`, run `./oc update` so the system certificate bundle is rebuilt.
+### Custom CA certificates
+
+The image can trust a private certificate authority. Put one or more `.crt`
+files in `certs/` and run `./oc update` so the build installs them. The
+directory is ignored by Git except for `certs/.gitkeep`, so local certificates
+stay out of the repository. An empty `certs/` directory is valid.
 
 ## Terminal Tools
 

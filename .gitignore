@@ -3,6 +3,8 @@
 !.env.example
 workspace/*
 !workspace/.gitkeep
+certs/*
+!certs/.gitkeep
 .DS_Store
 node_modules/
 package.json

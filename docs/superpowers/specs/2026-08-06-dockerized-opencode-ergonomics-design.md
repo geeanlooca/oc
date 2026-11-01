@@ -29,8 +29,9 @@ documented clearly.
 
 ## Architecture
 
-The Docker image contains system dependencies, the company CA, `uv`, OpenCode,
-and OpenSpec. `OPENCODE_VERSION` is the only OpenCode version control point.
+The Docker image contains system dependencies, optional custom CA certificates,
+`uv`, OpenCode, and OpenSpec. `OPENCODE_VERSION` is the only OpenCode version
+control point.
 Normal `run` and `web` commands reuse the built image. An explicit `update`
 command rebuilds it with `--pull --no-cache`, optionally using a supplied
 version.

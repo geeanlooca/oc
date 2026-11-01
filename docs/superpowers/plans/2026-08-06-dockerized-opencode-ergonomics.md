@@ -43,7 +43,7 @@
 
 **Interfaces:**
 - Consumes: build argument `OPENCODE_VERSION`, defaulting to `latest`.
-- Produces: local image contents with `opencode`, `openspec`, `uv`, the company CA, and a usable `/home/node` runtime home.
+- Produces: local image contents with `opencode`, `openspec`, `uv`, optional custom CA certificates, and a usable `/home/node` runtime home.
 
 - [ ] **Step 1: Fix the existing package-install continuation lines**
 
@@ -192,8 +192,8 @@
   `OPENCODE_WEB_PORT=4096`, without provider credentials. `.gitignore` must
   contain `.env`, `workspace/*`, and `!workspace/.gitkeep`. `.dockerignore`
   must contain `.git`, `.env`, `.env.*`, `node_modules`,
-  `config/node_modules`, `workspace`, and `docs/superpowers`; it must not match
-  `exampleCA.crt`.
+  `config/node_modules`, `workspace`, and `docs/superpowers`; it must not
+  exclude `certs/`.
 
 - [ ] **Step 4: Verify the launcher without Docker**
 
