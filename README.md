@@ -163,6 +163,34 @@ Press `Ctrl+A` in the list to toggle all projects. The last-session shortcut
 comes from `config/opencode/plugins/last-session/` and opens the newest root
 session for the workspace.
 
+### OpenCode Quota plugin
+
+The `@slkiser/opencode-quota` plugin shows provider quota, token use, and cost
+in the TUI. It asks nothing of the model, so the context window stays clean.
+OpenCode installs the plugin from the global config on the next start. No image
+rebuild is needed.
+
+| Command | Shows |
+| --- | --- |
+| `/quota` | Limits with use bars and reset times |
+| `/quota_usage [range]` | Tokens and API cost; `today` (default), `24h`, `7d`, `30d`, `90d`, `all`, `session`, or `between` two dates |
+| `/quota_status` | Setup check: logins, providers, pricing, and notices |
+| `/quota_settings` | Provider switches and display settings (TUI only) |
+
+Notes:
+
+- The plugin needs OpenCode `2.0.26+`. Check the installed version with
+  `./oc version`.
+- Each provider shows rows after a login with `/connect`. Enable or disable
+  providers in `/quota_settings`. A provider without a login shows no rows.
+- OpenCode downloads the plugin into the `opencode_cache_v2` volume, so the
+  copy survives container recreation. Update it with `opencode plugin update`
+  in a session, then restart the session.
+- Settings land in `config/opencode/opencode-quota/settings.jsonc` after you
+  save them in `/quota_settings`; the bind mount keeps that file on the host.
+- `./oc web` loads the same declaration. In web, the commands post a report in
+  the chat; the plugin GUI exists only in the TUI and Desktop.
+
 ## Pi
 
 Pi is installed alongside OpenCode and follows the same workspace and container
