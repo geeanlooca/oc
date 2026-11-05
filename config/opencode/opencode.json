@@ -11,5 +11,8 @@
         "$FILE"
       ]
     }
+  },
+  "provider": {
+    "opencode-go": {}
   }
 }
