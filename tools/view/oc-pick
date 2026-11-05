@@ -9,10 +9,15 @@
 # Modes: new or add offer the whole file tree (add hides already-selected
 # entries); remove offers only the current selection. Picking a directory
 # selects everything under it (the host expands it git-aware).
+#
+# Options that only newer builds know (--title, preview controls, NUL
+# transport) are probed against the local fzf first: a missing option
+# degrades the UI instead of failing the pick. The mount points default to
+# the container paths and OC_PICK_REPO/OC_PICK_VIEW override them for tests.
 set -euo pipefail
 
-repo="/repo"
-view="/view"
+repo="${OC_PICK_REPO:-/repo}"
+view="${OC_PICK_VIEW:-/view}"
 picked="$view/.picked"
 staged="$view/.picked.tmp"
 listing="$view/.listing.tmp"
@@ -25,7 +30,6 @@ die() {
 }
 
 cancel() {
-    printf 'Selection cancelled.\n' >&2
     exit 130
 }
 
@@ -111,26 +115,54 @@ if [[ "$PWD" != / ]]; then
     title="oc-pick $mode · ${PWD#/}"
 fi
 
+exit_code=0
 preview='if [ -d "$FZF_PREVIEW_PATH" ]; then ls -la -- "$FZF_PREVIEW_PATH"; else head -n 200 -- "$FZF_PREVIEW_PATH"; fi'
 fzf_flags=(
     --multi
     --header "$header"
     --prompt "files> "
-    --title "$title"
-    --preview "$preview"
-    --preview-window "right:35%:hidden:wrap"
-    --toggle-preview "ctrl-v"
 )
-
-# NUL-safe transport keeps file names with spaces intact; the file the host
-# reads is newline-separated and sorted.
-exit_code=0
-tr '\n' '\0' < "$listing" |
-    fzf --read0 --print0 "${fzf_flags[@]}" > "$view/.picked.fzf0" || exit_code=$?
-if [[ "$exit_code" != 0 ]]; then
-    rm -f -- "$view/.picked.fzf0"
-    cancel
+# Probe optional flags one by one: older images ship fzf builds that reject
+# unknown options outright (a plain --title once aborted every pick); each
+# missing option only costs that part of the interface.
+probe() {
+    local rc=0
+    printf 'probe\n' | fzf --filter=probe "$@" >/dev/null 2>&1 || rc=$?
+    [[ "$rc" -lt 2 ]]
+}
+if probe --title; then
+    fzf_flags+=(--title "$title")
 fi
-tr '\0' '\n' < "$view/.picked.fzf0" | sort -u > "$staged" || cancel
+if probe --preview "$preview"; then
+    fzf_flags+=(--preview "$preview")
+    if probe --preview-window "right:35%:hidden:wrap"; then
+        fzf_flags+=(--preview-window "right:35%:hidden:wrap")
+    fi
+    if probe --toggle-preview "ctrl-v"; then
+        fzf_flags+=(--toggle-preview "ctrl-v")
+    fi
+fi
+
+# NUL transport keeps file names with spaces intact when both sides of the
+# feature pair exist; the file the host reads is newline-separated either way.
+use_nul=0
+if probe --read0 && probe --print0; then
+    use_nul=1
+fi
+
+if (( use_nul )); then
+    tr '\n' '\0' < "$listing" |
+        fzf --read0 --print0 "${fzf_flags[@]}" > "$view/.picked.fzf0" || exit_code=$?
+    if [[ "$exit_code" != 0 ]]; then
+        cancel
+    fi
+    tr '\0' '\n' < "$view/.picked.fzf0" | sort -u > "$staged"
+else
+    fzf "${fzf_flags[@]}" < "$listing" > "$staged" || exit_code=$?
+    if [[ "$exit_code" != 0 ]]; then
+        cancel
+    fi
+    sort -u -o "$staged" "$staged"
+fi
 rm -f -- "$view/.picked.fzf0"
 mv -- "$staged" "$picked"
