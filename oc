@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Make failures inside command substitutions abort their enclosing assignment;
+# without this a die() inside view_rel_of (invoked via $(...)) is swallowed by
+# the assignment in the calling function.
+shopt -s inherit_errexit
 
 SCRIPT_PATH="${BASH_SOURCE[0]}"
 while [[ -L "$SCRIPT_PATH" ]]; do
@@ -17,12 +21,26 @@ usage() {
 Usage:
   ./oc run [--tmux|--no-tmux] [workspace] [opencode arguments...]
   ./oc web [workspace]
+  ./oc view [options]                    # selective views, see below
   ./oc update [--full] [version]
   ./oc version
 
 The workspace defaults to the current directory. Explicit relative paths are
 resolved from the current directory. WORKSPACE can also be used to supply
 /path/to/project.
+
+Views run OpenCode on a selection of the current directory's files only. The
+selection lives in <current-directory>/.ocviews/<name> as repo-relative paths
+(manifest.txt) together with a scratch folder whose files are hard links into
+the repository, so edits through the view reach the repo immediately:
+  ./oc view                     menu when views exist, otherwise a new one
+  ./oc view [name]
+  ./oc view new [--name NAME]
+  ./oc view add NAME [--from-scratch] [--] [paths...]
+  ./oc view rm NAME [--] [paths...]
+  ./oc view check [--repair] [name]
+  ./oc view ls [name]
+  ./oc view del NAME
 
 Interactive run sessions use a tmux session named "opencode" unless $TMUX is
 already set in the caller's environment. Pass --no-tmux to always run OpenCode
@@ -44,6 +62,759 @@ resolve_workspace() {
         return 1
     fi
     cd "$requested" && pwd -P
+}
+
+# --- selective views -------------------------------------------------------
+# A view is a named selection of the current directory's files. The view
+# directory <repo>/.ocviews/<name> holds manifest.txt (repo-relative paths,
+# one per line) and scratch/ (the mounted workspace). scratch files are hard
+# links into the repository, so edits through a view land in the repo at
+# once, deselected files keep their repo copy, and deleting a view cannot
+# lose edits. Hard links require the view directory to stay on the same
+# filesystem as the repository, which places it inside the repo.
+
+OC_VIEW_ROOTDIR=".ocviews"
+
+view_die() {
+    local code="$1"
+    shift
+    printf '%s\n' "$*" >&2
+    exit "$code"
+}
+
+view_valid_name() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+}
+
+view_require_name() {
+    view_valid_name "$1" || view_die 2 "Invalid view name: '$1' (letters, digits, dot, underscore, dash; no leading dot or dash)"
+}
+
+view_root_of() {
+    printf '%s/%s' "$1" "$OC_VIEW_ROOTDIR"
+}
+
+view_dir_of() {
+    printf '%s/%s' "$1" "$2"
+}
+
+view_manifest_of() {
+    printf '%s/manifest.txt' "$1"
+}
+
+view_scratch_of() {
+    printf '%s/scratch' "$1"
+}
+
+view_picked_of() {
+    printf '%s/.picked' "$1"
+}
+
+view_repo() {
+    local repo
+    repo="$(resolve_workspace "$PWD")" || exit 1
+    printf '%s\n' "$repo"
+}
+
+# Registers **/.ocviews/ in the enclosing git repository's local exclude file
+# (.git/info/exclude), so the view directories never enter git status. No-op
+# outside a git tree.
+view_register_exclude() {
+    local repo="$1" top exclude
+    if ! top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || [[ -z "$top" ]]; then
+        return 0
+    fi
+    exclude="$top/.git/info/exclude"
+    if ! mkdir -p "$top/.git/info" 2>/dev/null; then
+        return 0
+    fi
+    if ! grep -qxF '**/.ocviews/' "$exclude" 2>/dev/null; then
+        printf '\n# oc selective views\n**/.ocviews/\n' >> "$exclude"
+    fi
+}
+
+# Normalizes a user path into a repo-relative lexical path. Rejects absolute
+# paths, empty or dot segments, and any '..' so a selection can never leave
+# the base directory.
+view_lexical_rel() {
+    local repo="$1" raw="$2" rel="" part
+    rel="${raw//\\//}"
+    rel="${rel#./}"
+    while [[ "$rel" == */ ]]; do rel="${rel%/}"; done
+    [[ -n "$rel" ]] || view_die 1 "Invalid selection path: '$raw'"
+    local -a parts=() clean_parts=()
+    local IFS='/'
+    read -r -a parts <<< "$rel"
+    for part in "${parts[@]}"; do
+        [[ -n "$part" && "$part" != "." && "$part" != ".." ]] \
+            || view_die 1 "Selection may not leave the base directory: '$raw'"
+        clean_parts+=("$part")
+    done
+    rel=""
+    for part in "${clean_parts[@]}"; do
+        rel="${rel:+$rel/}$part"
+    done
+    [[ -n "$rel" ]] || view_die 1 "Invalid selection path: '$raw'"
+    printf '%s\n' "$rel"
+}
+
+# Like view_lexical_rel, but additionally requires the path to exist under
+# the base directory (following symlinks) and prints the repo-relative path.
+# With allow_missing=1 the existence check is skipped; lexical containment
+# still applies. Removal candidates use this because a selection entry may
+# refer to a scratch-only file the repo no longer holds.
+view_rel_of() {
+    local repo="$1" raw="$2" allow_missing="${3:-0}" rel abs
+    rel="$(view_lexical_rel "$repo" "$raw")"
+    abs="$(cd "$repo" 2>/dev/null && cd -- "$(dirname -- "$rel")" 2>/dev/null \
+        && printf '%s/%s' "$(pwd -P)" "$(basename -- "$rel")")" || true
+    if [[ -n "$abs" && -e "$abs" ]]; then
+        [[ "$abs" == "$repo" || "$abs" == "$repo/"* ]] \
+            || view_die 1 "Selection may not leave the base directory: $raw"
+    elif [[ "$allow_missing" != 1 ]]; then
+        view_die 1 "Selection path not found: $raw"
+    fi
+    printf '%s\n' "$rel"
+}
+
+# Lists the repo-relative files under a base-relative entry. Git-aware when
+# git is available (tracked and untracked-but-not-ignored files), a plain
+# find otherwise (only .git and the views directory are pruned, with a
+# warning that ignore rules cannot be honored).
+view_files_under() {
+    local repo="$1" rel="$2" top="" line
+    if command -v git >/dev/null 2>&1 \
+        && top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" \
+        && [[ -n "$top" ]]; then
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            printf '%s\n' "$line"
+        done < <(git -C "$repo" ls-files --cached --others --exclude-standard -- "$rel" 2>/dev/null)
+    else
+        printf 'warning: not a git tree; ignored directories are not filtered (%s)\n' "$rel" >&2
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            printf '%s\n' "${line#"$repo"/}"
+        done < <(
+            find "$repo/$rel" \( -name .git -o -name "$OC_VIEW_ROOTDIR" \) -prune \
+                -o -type f -print
+        )
+    fi
+}
+
+# Runs the interactive picker in a one-shot container and returns its exit
+# code. The container receives the base directory mounted read-only intent at
+# /repo and the view directory at /view; oc-pick inside it writes .picked.
+view_pick() {
+    local repo="$1" view="$2" mode="$3" rc=0
+    export WORKSPACE="$(view_scratch_of "$view")"
+    export OC_VIEW_REPO="$repo"
+    export OC_VIEW_ROOT="$view"
+    # The pick container runs as the invoking user so writing .picked into
+    # the view directory works even when the host user is not the image's
+    # node user (uid 1000).
+    export OC_VIEW_UID="$(id -u)"
+    export OC_VIEW_GID="$(id -g)"
+    rm -f -- "$(view_picked_of "$view")"
+    "${COMPOSE[@]}" run --rm opencode-pick oc-pick "$mode" || rc=$?
+    unset OC_VIEW_REPO OC_VIEW_ROOT OC_VIEW_UID OC_VIEW_GID
+    return "$rc"
+}
+
+# Validates and expands the picked candidates into repo-relative entries on
+# stdout. strict=lexical skips repo-side existence checks (scratch-only
+# files). Removal candidates allow missing repo files because entries are
+# used as exact manifest lines. Directories expand to their git-aware file
+# list; entries outside the base directory abort the merge.
+view_picked_rels() {
+    local repo="$1" view="$2" mode="$3" strict="${4:-canonical}"
+    local pick rel line allow=0
+    if [[ "$mode" == remove ]]; then
+        allow=1
+    fi
+    pick="$(view_picked_of "$view")"
+    local -a expanded=()
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        if [[ "$strict" == lexical ]]; then
+            rel="$(view_lexical_rel "$repo" "$line")"
+        else
+            rel="$(view_rel_of "$repo" "$line" "$allow")"
+        fi
+        if [[ -d "$repo/$rel" ]]; then
+            expanded=()
+            while IFS= read -r line; do
+                [[ -n "$line" ]] || continue
+                expanded+=("$line")
+            done < <(view_files_under "$repo" "$rel")
+            if (( ${#expanded[@]} == 0 )); then
+                printf 'warning: no files under %s\n' "$rel" >&2
+            fi
+            printf '%s\n' "${expanded[@]}"
+        else
+            printf '%s\n' "$rel"
+        fi
+    done < "$pick"
+}
+
+# Commits an add selection: hard links every entry from the candidate list,
+# and only after every link succeeded writes the merged manifest. A failure
+# rolls back the links created in this call and leaves the manifest intact.
+view_commit_add() {
+    local repo="$1" name="$2" view="$3" rels_file="$4"
+    local manifest candidate
+    manifest="$(view_manifest_of "$view")"
+    candidate="$(mktemp "$view/manifest.XXXXXX")"
+    if [[ -f "$manifest" ]]; then
+        cat -- "$manifest" >> "$candidate"
+    fi
+    sort -u -- "$rels_file" >> "$candidate"
+    sort -u -o "$candidate" "$candidate"
+    view_link_manifest "$repo" "$name" "$candidate"
+    mv -- "$candidate" "$manifest"
+}
+
+# Commits a remove selection: filters the existing manifest. The caller
+# unlinks first, so a failed manifest write cannot undo unlinking.
+view_write_manifest() {
+    local view="$1" rels_file="$2" manifest tmp
+    manifest="$(view_manifest_of "$view")"
+    tmp="$(mktemp "$view/manifest.XXXXXX")"
+    : > "$tmp"
+    if [[ -f "$manifest" ]]; then
+        awk 'NR==FNR { wanted[$0]=1; next } !($0 in wanted)' "$rels_file" "$manifest" > "$tmp" \
+            || view_die 1 "Cannot update the manifest: $manifest"
+    fi
+    mv -- "$tmp" "$manifest"
+}
+
+# Unlinks the view copies of removal candidates. Only entries whose view
+# copy shares its inode with the repo file (a plain deselected link) are
+# removed; scratch-only files and drifted copies are left in place.
+view_removal_unlink() {
+    local repo="$1" view="$2" rels_file="$3" manifest rel path
+    manifest="$(view_manifest_of "$view")"
+    [[ -f "$manifest" ]] || return 0
+    local scratch
+    scratch="$(view_scratch_of "$view")"
+    while IFS= read -r rel; do
+        [[ -n "$rel" ]] || continue
+        grep -Fxq -- "$rel" "$rels_file" || continue
+        path="$scratch/$rel"
+        [[ -e "$path" ]] || continue
+        if [[ ! -e "$repo/$rel" ]]; then
+            continue
+        fi
+        if [[ "$(view_inode "$path")" != "$(view_inode "$repo/$rel")" ]]; then
+            continue
+        fi
+        rm -f -- "$path" || view_die 1 "Cannot unlink $path"
+    done < "$manifest"
+}
+
+view_prune_dirs() {
+    find "$1" -depth -mindepth 1 -type d -empty -delete 2>/dev/null || true
+}
+
+# Creates the missing hard links for every entry of the given manifest file.
+# Existing entries win (idempotent); scratch-only entries (repo file absent)
+# stay untouched. On failure the links created within this call are rolled
+# back.
+view_link_manifest() {
+    local repo="$1" name="$2" manifest_file="$3" view manifest scratch rel
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    manifest="$manifest_file"
+    scratch="$(view_scratch_of "$view")"
+    local -a created=()
+    local link target dir ref
+    while IFS= read -r rel; do
+        [[ -n "$rel" ]] || continue
+        link="$scratch/$rel"
+        target="$repo/$rel"
+        if [[ -e "$link" || ! -e "$target" ]]; then
+            continue
+        fi
+        dir="${link%/*}"
+        if [[ "$dir" != "$scratch" ]]; then
+            mkdir -p -- "$dir" || {
+                for ref in "${created[@]}"; do rm -f -- "$ref"; done
+                view_die 1 "Cannot create the view path: $dir"
+            }
+        fi
+        if ! ln -- "$target" "$link"; then
+            for ref in "${created[@]}"; do rm -f -- "$ref"; done
+            view_die 1 "Cannot hard link $rel into the view (the view directory must share the repo's filesystem)"
+        fi
+        created+=("$link")
+    done < "$manifest"
+    return 0
+}
+
+# stat -c for GNU stat, stat -f for BSD stat; both yield "%d:%i".
+view_inode() {
+    local value
+    if value="$(stat -c '%d:%i' -- "$1" 2>/dev/null)"; then
+        printf '%s\n' "$value"
+    elif value="$(stat -f '%d:%i' -- "$1" 2>/dev/null)"; then
+        printf '%s\n' "$value"
+    else
+        view_die 1 "Cannot stat $1"
+    fi
+}
+
+# Reports manifest health. repair copies drifted view content back to the
+# repo and relinks; it also recreates repo entries deleted outside the view
+# from the surviving view copy.
+view_check() {
+    local repo="$1" name="$2" repair="${3-}" view manifest rel
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    manifest="$(view_manifest_of "$view")"
+    local scratch
+    scratch="$(view_scratch_of "$view")"
+    local -a drift=() noview=() norepo=() repaired=()
+    while IFS= read -r rel; do
+        [[ -n "$rel" ]] || continue
+        if [[ ! -e "$scratch/$rel" ]]; then
+            noview+=("$rel")
+        elif [[ ! -e "$repo/$rel" ]]; then
+            norepo+=("$rel")
+        elif [[ "$(view_inode "$scratch/$rel")" != "$(view_inode "$repo/$rel")" ]]; then
+            drift+=("$rel")
+        fi
+    done < "$manifest"
+
+    if (( ${#drift[@]} > 0 )); then
+        printf 'View copies that stopped sharing the repo file (a save-by-rename breaks hard links):\n'
+        for rel in "${drift[@]}"; do
+            printf '  %s\n' "$rel"
+        done
+        printf 'Run: ./oc view check --repair %s\n' "$name"
+    fi
+    if (( ${#norepo[@]} > 0 )); then
+        printf 'Selected files missing from the repo:\n'
+        for rel in "${norepo[@]}"; do
+            printf '  %s\n' "$rel"
+        done
+        printf './oc view check --repair %s restores them from the view copy.\n' "$name"
+    fi
+    if (( ${#noview[@]} > 0 )); then
+        printf 'Manifest entries with no view copy; the next ./oc view run recreates them:\n'
+        for rel in "${noview[@]}"; do
+            printf '  %s\n' "$rel"
+        done
+    fi
+
+    if [[ -z "$repair" ]]; then
+        return 0
+    fi
+    for rel in "${norepo[@]}"; do
+        if [[ -e "$scratch/$rel" ]]; then
+            ln -- "$scratch/$rel" "$repo/$rel" \
+                || view_die 1 "Cannot relink $rel into the repo"
+            printf 'Restored in the repo: %s\n' "$rel"
+        fi
+    done
+    for rel in "${drift[@]}"; do
+        cp -p -- "$scratch/$rel" "$repo/$rel" \
+            || view_die 1 "Cannot copy $rel back into the repo"
+        rm -f -- "$scratch/$rel"
+        ln -- "$repo/$rel" "$scratch/$rel" \
+            || view_die 1 "Cannot relink $rel into the view"
+        printf 'Repaired and relinked: %s\n' "$rel"
+    done
+    return 0
+}
+
+# Lists scratch-only files: manifest entries live in the view but the repo
+# copy is absent (files an agent created while working inside the view).
+view_scratch_unique() {
+    local repo="$1" view="$2" manifest scratch rel path
+    manifest="$(view_manifest_of "$view")"
+    scratch="$(view_scratch_of "$view")"
+    while IFS= read -r -d '' path; do
+        rel="${path#"$scratch"/}"
+        [[ -n "$rel" ]] || continue
+        if grep -Fxq -- "$rel" "$manifest" 2>/dev/null; then
+            continue
+        fi
+        if [[ -e "$repo/$rel" ]]; then
+            continue
+        fi
+        printf '%s\n' "$rel"
+    done < <(find "$scratch" -mindepth 1 -type f -print0)
+}
+
+# Starts a session inside the view, after rebuilding missing links and
+# reporting manifest health. opencode arguments are passed through.
+view_run() {
+    local repo="$1" name="$2"
+    shift 2
+    local view
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    if [[ ! -d "$view" ]]; then
+        view_die 1 "No such view: $name (create one with ./oc view new)"
+    fi
+    while [[ "$#" -gt 0 ]]; do
+        case "$1" in
+            --tmux) USE_TMUX=1; shift ;;
+            --no-tmux) USE_TMUX=0; shift ;;
+            *) break ;;
+        esac
+    done
+    if [[ -n "${TMUX:-}" ]]; then
+        warn_tmux_clipboard
+    fi
+    view_link_manifest "$repo" "$name" "$(view_manifest_of "$view")"
+    if [[ ! -s "$(view_manifest_of "$view")" ]]; then
+        printf 'The view "%s" has no files yet; add some with ./oc view add %s\n' "$name" "$name" >&2
+    fi
+    view_check "$repo" "$name" ""
+    export WORKSPACE="$(view_scratch_of "$view")"
+    run_service opencode "$@"
+}
+
+view_new() {
+    local repo name="" view rc=0
+    while [[ "$#" -gt 0 ]]; do
+        if [[ "$1" == --name ]]; then
+            if [[ "$#" -lt 2 ]]; then
+                usage
+                exit 2
+            fi
+            name="$2"
+            shift 2
+        else
+            usage
+            exit 2
+        fi
+    done
+    repo="$(view_repo)"
+    if [[ -z "$name" ]]; then
+        printf 'View name [main]: ' >&2
+        read -r name || name=""
+        name="${name:-main}"
+    fi
+    view_require_name "$name"
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    if [[ -e "$view" ]]; then
+        view_die 1 "A view named $name already exists (run it with ./oc view $name)"
+    fi
+    view_register_exclude "$repo"
+    if ! mkdir -p -- "$view/scratch" 2>/dev/null; then
+        view_die 1 "Cannot create $view (make sure $repo/$OC_VIEW_ROOTDIR is a plain directory)"
+    fi
+    view_pick "$repo" "$view" new || rc=$?
+    if [[ "$rc" != 0 || ! -s "$view/.picked" ]]; then
+        rm -rf -- "$view"
+        if [[ "$rc" == 130 ]]; then
+            view_die 130 'Selection cancelled.'
+        fi
+        view_die 1 'File selection failed (nothing picked).'
+    fi
+    local rels_file
+    rels_file="$(mktemp "$view/picked.XXXXXX")"
+    view_picked_rels "$repo" "$view" add canonical > "$rels_file"
+    if [[ ! -s "$rels_file" ]]; then
+        rm -rf -- "$view"
+        view_die 1 'File selection failed (nothing selected).'
+    fi
+    view_commit_add "$repo" "$name" "$view" "$rels_file"
+    rm -f -- "$rels_file" "$(view_picked_of "$view")"
+    view_run "$repo" "$name"
+}
+
+view_add_rm() {
+    local mode="$1"
+    shift
+    local repo name="" from_scratch=0 rc=0 raw
+    local -a paths=()
+    while [[ "$#" -gt 0 ]]; do
+        case "$1" in
+            --from-scratch)
+                if [[ "$mode" == remove ]]; then
+                    usage
+                    exit 2
+                fi
+                from_scratch=1
+                shift
+                ;;
+            --)
+                if [[ -z "$name" ]]; then
+                    usage
+                    exit 2
+                fi
+                shift
+                ;;
+            *)
+                if [[ -z "$name" ]]; then
+                    name="$1"
+                else
+                    paths+=("$1")
+                fi
+                shift
+                ;;
+        esac
+    done
+    [[ -n "$name" ]] || {
+        usage
+        exit 2
+    }
+    view_require_name "$name"
+    repo="$(view_repo)"
+    local view
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    if [[ ! -d "$view" || ! -f "$(view_manifest_of "$view")" ]]; then
+        view_die 1 "No such view: $name"
+    fi
+    local picked
+    picked="$(view_picked_of "$view")"
+    if (( from_scratch )); then
+        view_scratch_unique "$repo" "$view" > "$picked"
+        if [[ ! -s "$picked" ]]; then
+            rm -f -- "$picked"
+            printf 'No unselected files in the view.\n'
+            exit 0
+        fi
+    elif (( ${#paths[@]} == 0 )); then
+        view_pick "$repo" "$view" "$mode" || rc=$?
+        if [[ "$rc" != 0 ]]; then
+            if [[ "$rc" == 130 ]]; then
+                view_die 130 'Selection cancelled.'
+            fi
+            view_die "${rc:-1}" 'File selection failed.'
+        fi
+        if [[ ! -s "$picked" ]]; then
+            rm -f -- "$picked"
+            printf 'No changes.\n'
+            exit 0
+        fi
+    else
+        : > "$picked"
+        for raw in "${paths[@]}"; do
+            printf '%s\n' "$raw" >> "$picked"
+        done
+    fi
+    local strict=canonical
+    if (( from_scratch )); then
+        strict=lexical
+    fi
+    local rels_file
+    rels_file="$(mktemp "$view/picked.XXXXXX")"
+    view_picked_rels "$repo" "$view" "$mode" "$strict" > "$rels_file"
+    if [[ ! -s "$rels_file" ]]; then
+        rm -f -- "$rels_file" "$picked"
+        printf 'No changes.\n'
+        exit 0
+    fi
+    if [[ "$mode" == add ]]; then
+        view_commit_add "$repo" "$name" "$view" "$rels_file"
+    else
+        view_removal_unlink "$repo" "$view" "$rels_file"
+        view_write_manifest "$view" "$rels_file"
+        view_prune_dirs "$(view_scratch_of "$view")"
+    fi
+    rm -f -- "$rels_file" "$picked"
+}
+
+view_check_command() {
+    local repair="" name="" repo view
+    while [[ "$#" -gt 0 ]]; do
+        case "$1" in
+            --repair)
+                repair=1
+                shift
+                ;;
+            *)
+                [[ -z "$name" ]] || {
+                    usage
+                    exit 2
+                }
+                name="$1"
+                shift
+                ;;
+        esac
+    done
+    repo="$(view_repo)"
+    if [[ -z "$name" ]]; then
+        local -a names=()
+        mapfile -t names < <(view_view_names "$(view_root_of "$repo")")
+        if [[ ${#names[@]} -eq 0 ]]; then
+            view_die 2 'No views yet; create one with ./oc view new'
+        fi
+        if [[ ${#names[@]} -gt 1 ]]; then
+            printf 'Several views exist: %s\n' "${names[*]}"
+            view_die 2 'Pass a view name: ./oc view check [--repair] NAME'
+        fi
+        name="${names[0]}"
+    fi
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    [[ -d "$view" && -f "$(view_manifest_of "$view")" ]] \
+        || view_die 1 "No such view: $name"
+    view_check "$repo" "$name" "$repair"
+}
+
+view_view_names() {
+    local dir="$1"
+    [[ -d "$dir" ]] || return 0
+    find "$dir" -mindepth 1 -maxdepth 1 -type d -print | sed 's#^.*/##' | sort
+}
+
+view_ls() {
+    local repo name view line count=0
+    if [[ "$#" -gt 1 ]]; then
+        usage
+        exit 2
+    fi
+    name="${1:-}"
+    repo="$(view_repo)"
+    if [[ -n "$name" ]]; then
+        view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+        [[ -f "$(view_manifest_of "$view")" ]] || view_die 1 "No such view: $name"
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            count=$((count + 1))
+            printf '%d: %s\n' "$count" "$line"
+        done < "$(view_manifest_of "$view")"
+        printf '%d file(s)\n' "$count"
+        return 0
+    fi
+    local found=0
+    while IFS= read -r name; do
+        found=$((found + 1))
+        printf '%s\n' "$name"
+    done < <(view_view_names "$(view_root_of "$repo")")
+    if (( found == 0 )); then
+        printf 'No views yet; create one with ./oc view new\n'
+    fi
+}
+
+view_del() {
+    local repo name reply view
+    [[ "$#" -eq 1 ]] || {
+        usage
+        exit 2
+    }
+    name="$1"
+    view_require_name "$name"
+    repo="$(view_repo)"
+    view="$(view_dir_of "$(view_root_of "$repo")" "$name")"
+    [[ -d "$view" ]] || view_die 1 "No such view: $name"
+    if [[ -L "$repo/$OC_VIEW_ROOTDIR" ]]; then
+        view_die 1 "Refusing to delete inside a symlinked $repo/$OC_VIEW_ROOTDIR"
+    fi
+    printf 'Delete the view "%s"? Repo files stay untouched. [y/N] ' "$name" >&2
+    reply=""
+    read -r reply || reply=""
+    case "$reply" in
+        y | Y | yes | YES) ;;
+        *) view_die 1 'Aborted.' ;;
+    esac
+    rm -rf -- "$view"
+    printf 'Deleted view: %s\n' "$name"
+}
+
+# Menu for the bare ./oc view entry point: one view runs at once, several
+# views ask by name, no views start the new flow.
+view_menu() {
+    local repo="$1" name choice
+    local -a names=()
+    mapfile -t names < <(view_view_names "$(view_root_of "$repo")")
+    if (( ${#names[@]} == 0 )); then
+        printf 'No views in %s yet.\n' "$repo" >&2
+        view_new
+        return 0
+    fi
+    if (( ${#names[@]} == 1 )); then
+        name="${names[0]}"
+        printf 'Running the only view: %s\n' "$name" >&2
+        view_run "$repo" "$name"
+        return 0
+    fi
+    while true; do
+        printf 'Views in %s:\n' "$repo" >&2
+        local i=1
+        for name in "${names[@]}"; do
+            printf '  %d) %s\n' "$i" "$name" >&2
+            i=$((i + 1))
+        done
+        printf '  %d) %s\n' "$i" 'create a new view' >&2
+        printf 'Number: ' >&2
+        if ! read -r choice; then
+            view_die 130 'Selection cancelled.'
+        fi
+        [[ -n "$choice" ]] || continue
+        if [[ "$choice" =~ ^[0-9]+$ ]]; then
+            if (( choice >= 1 && choice <= i )); then
+                if (( choice == i )); then
+                    view_new
+                    return 0
+                fi
+                view_run "$repo" "${names[choice - 1]}"
+                return 0
+            fi
+        fi
+    done
+}
+
+# Entry for the ./oc view subcommand.
+view_main() {
+    local sub="${1:-}"
+    local repo vdir
+    case "$sub" in
+        "")
+            repo="$(view_repo)"
+            view_menu "$repo"
+            ;;
+        run)
+            shift
+            repo="$(view_repo)"
+            [[ "${1:-}" ]] || {
+                usage
+                exit 2
+            }
+            view_run "$repo" "$@"
+            ;;
+        new)
+            shift
+            view_new "$@"
+            ;;
+        add)
+            shift
+            view_add_rm add "$@"
+            ;;
+        rm)
+            shift
+            view_add_rm remove "$@"
+            ;;
+        check)
+            shift
+            view_check_command "$@"
+            ;;
+        ls)
+            shift
+            view_ls "$@"
+            ;;
+        del)
+            shift
+            view_del "$@"
+            ;;
+        help | -h | --help)
+            usage >&1
+            ;;
+        *)
+            if view_valid_name "$sub"; then
+                repo="$(view_repo)"
+                vdir="$(view_dir_of "$(view_root_of "$repo")" "$sub")"
+                if [[ -d "$vdir" && -f "$(view_manifest_of "$vdir")" ]]; then
+                    shift
+                    view_run "$repo" "$sub" "$@"
+                    return 0
+                fi
+            fi
+            usage
+            exit 2
+            ;;
+    esac
 }
 
 warn_tmux_clipboard() {
@@ -128,6 +899,10 @@ case "$command" in
     web)
         shift
         run_service opencode-web "$@"
+        ;;
+    view)
+        shift
+        view_main "$@"
         ;;
     update)
         shift

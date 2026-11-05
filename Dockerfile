@@ -114,7 +114,8 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 COPY tools/tmux/oc-session /usr/local/bin/oc-session
 COPY tools/tmux/pi-session /usr/local/bin/pi-session
 COPY tools/git/git-identity /usr/local/bin/git-identity
-RUN chmod 0755 /usr/local/bin/oc-session /usr/local/bin/pi-session /usr/local/bin/git-identity
+COPY tools/view/oc-pick /usr/local/bin/oc-pick
+RUN chmod 0755 /usr/local/bin/oc-session /usr/local/bin/pi-session /usr/local/bin/git-identity /usr/local/bin/oc-pick
 
 LABEL org.opencontainers.image.title="oc-box" \
       org.opencontainers.image.version="${OPENCODE_VERSION}"

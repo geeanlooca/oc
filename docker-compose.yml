@@ -115,6 +115,27 @@ services:
     tty: true
     command: oc-session
 
+  # One-shot interactive file picker for ./oc view (oc-pick above). oc exports
+  # OC_VIEW_REPO (the directory the selection lists files from, read-only by
+  # intent) and OC_VIEW_ROOT (the view directory that holds manifest.txt and
+  # receives .picked). oc also exports OC_VIEW_UID/OC_VIEW_GID so the picker
+  # runs as the invoking user and can write into the view directory when it
+  # is not owned by the container's node user. The ./workspace default keeps
+  # ordinary compose runs valid when the variables are unset; nothing in
+  # regular sessions uses this service.
+  opencode-pick:
+    <<: *opencode-base
+    stdin_open: true
+    tty: true
+    user: "${OC_VIEW_UID:-node}:${OC_VIEW_GID:-node}"
+    volumes:
+      - type: bind
+        source: ${OC_VIEW_REPO:-./workspace}
+        target: /repo
+      - type: bind
+        source: ${OC_VIEW_ROOT:-./workspace}
+        target: /view
+
   opencode-web:
     <<: *opencode-base
     ports:

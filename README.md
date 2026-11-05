@@ -136,6 +136,61 @@ Check the installed versions:
 The command prints the OpenCode, Pi, and uv versions. It needs no workspace
 and works from any directory.
 
+### Selective views
+
+Sometimes a project should only reach a few files, for example one module or a
+handful of files in a big repository. A **view** is a named selection of the
+current directory's files. OpenCode then starts in a scratch folder where only
+the selected files appear; every file is a **hard link** into the real
+repository, so edits through a view land in the repo immediately, without a
+sync step.
+
+The selection lives in `<project>/.ocviews/<name>/` (`manifest.txt` plus,
+next to it, the `scratch/` folder the agents work in). The whole folder is
+registered in `.git/info/exclude`, so it never enters `git status`. Hard links
+require the view folder to stay on the same filesystem as the project, which
+is why it lives inside the project.
+
+```bash
+./oc view                     # interactive: run or create a view
+./oc view new [--name NAME]   # pick files with fzf, create the view, start
+./oc view my-view             # reopen an existing view
+```
+
+The picker runs inside the container: `fd`/`git ls-files` list candidate
+files, and `fzf` marks entries with Tab. Picking a directory selects its
+whole (git-ignored-aware) content. Esc or Ctrl-C cancels before anything is
+created. Sessions, tmux handling, and `--no-tmux` flags work like `./oc run`.
+
+Extend or shrink a selection later:
+
+```bash
+./oc view add my-view [files...]    # no arguments: pick more files
+./oc view rm my-view [files...]     # no arguments: pick what to deselect
+./oc view ls [name]                 # views, or the files of one view
+```
+
+Files an agent created inside a view can join the existing repo selection:
+
+```bash
+./oc view add my-view --from-scratch
+```
+
+Deleting a view unlinks the copies; the repo files keep their own links, so
+this never loses edits:
+
+```bash
+./oc view del my-view
+```
+
+`./oc view check [name]` verifies that each view file still shares its inode
+with the repo copy. A tool that saves by writing a temp file and renaming it
+over the target breaks a hard link silently; `check` lists such files and
+`./oc view check --repair NAME` copies the view content back into the repo and
+relinks. `check --repair` also restores repo files that were deleted outside
+the view while the view still holds their copy. The check runs as a report at
+every session start.
+
 ### TUI navigation
 
 OpenCode TUI settings live in `config/opencode/cli.json`. The transcript uses

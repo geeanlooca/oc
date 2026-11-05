@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# oc-pick: interactive file picker for ./oc view. Runs as a one-shot container
+# (docker compose run --rm opencode-pick oc-pick <mode>) with the base
+# directory bind-mounted at /repo and the view directory at /view. The picked
+# selection lands in /view/.picked, one repo-relative path per line, which
+# the host-side ./oc view code validates, expands, and hard links into the
+# view's scratch folder.
+#
+# Modes: new or add offer the whole file tree (add hides already-selected
+# entries); remove offers only the current selection. Picking a directory
+# selects everything under it (the host expands it git-aware).
+set -euo pipefail
+
+repo="/repo"
+view="/view"
+picked="$view/.picked"
+staged="$view/.picked.tmp"
+listing="$view/.listing.tmp"
+rawling="$view/.listing.raw.tmp"
+combined="$view/.listing.combined.tmp"
+
+die() {
+    printf 'oc-pick: %s\n' "$*" >&2
+    exit 1
+}
+
+cancel() {
+    printf 'Selection cancelled.\n' >&2
+    exit 130
+}
+
+mode="${1:-}"
+case "$mode" in
+    new | add | remove) ;;
+    *) die "usage: oc-pick new|add|remove" ;;
+esac
+[[ -d "$repo" && -d "$view" ]] || die "the /repo or /view mounts are missing"
+command -v fzf >/dev/null 2>&1 || die "fzf is not available in this image"
+
+cd "$repo"
+
+# Repo-relative file list. git-aware inside a work tree (tracked plus
+# untracked-but-not-ignored files), a plain listing elsewhere.
+file_list() {
+    if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        git ls-files --cached --others --exclude-standard -- .
+    else
+        find . \( -name .git -o -name .ocviews \) -prune -o -type f -print |
+            sed 's#^\./##'
+    fi
+}
+
+# Unique ancestor directories of the piped entries, so folder-wide selection
+# is possible from the same list.
+parent_dirs() {
+    awk -F/ '{
+        dir = ""
+        for (i = 1; i < NF; i++) {
+            dir = (i == 1) ? $i : dir "/" $i
+            print dir
+        }
+    }' | sort -u
+}
+
+cleanup() {
+    rm -f -- "$listing" "$rawling" "$combined" "$staged" "$view/.picked.fzf0"
+}
+trap cleanup EXIT
+
+# Merges the entries and their ancestor directories into the listing, from
+# staging files instead of appending to the file being read.
+with_dirs() {
+    parent_dirs < "$listing" > "$rawling"
+    cat -- "$listing" "$rawling" | sort -u > "$combined"
+    mv -- "$combined" "$listing"
+}
+
+case "$mode" in
+    remove)
+        if [[ ! -s "$view/manifest.txt" ]]; then
+            printf 'The view selection is empty; nothing to remove.\n' >&2
+            exit 0
+        fi
+        sort -u -- "$view/manifest.txt" > "$listing"
+        header="tab marks entries, enter applies the removal, esc cancels"
+        ;;
+    add)
+        file_list | sort -u > "$rawling"
+        if [[ -s "$view/manifest.txt" ]]; then
+            comm -23 "$rawling" <(sort -u -- "$view/manifest.txt") > "$listing"
+        else
+            cp -- "$rawling" "$listing"
+        fi
+        with_dirs
+        header="tab marks, enter confirms · esc cancels · selected hidden"
+        ;;
+    *)
+        file_list | sort -u > "$listing"
+        with_dirs
+        header="tab marks, enter confirms · esc cancels · ctrl-v shows preview"
+        ;;
+esac
+
+if [[ ! -s "$listing" ]]; then
+    printf 'No additional files are available for the selection.\n' >&2
+    exit 0
+fi
+
+title="oc-pick $mode"
+if [[ "$PWD" != / ]]; then
+    title="oc-pick $mode · ${PWD#/}"
+fi
+
+preview='if [ -d "$FZF_PREVIEW_PATH" ]; then ls -la -- "$FZF_PREVIEW_PATH"; else head -n 200 -- "$FZF_PREVIEW_PATH"; fi'
+fzf_flags=(
+    --multi
+    --header "$header"
+    --prompt "files> "
+    --title "$title"
+    --preview "$preview"
+    --preview-window "right:35%:hidden:wrap"
+    --toggle-preview "ctrl-v"
+)
+
+# NUL-safe transport keeps file names with spaces intact; the file the host
+# reads is newline-separated and sorted.
+exit_code=0
+tr '\n' '\0' < "$listing" |
+    fzf --read0 --print0 "${fzf_flags[@]}" > "$view/.picked.fzf0" || exit_code=$?
+if [[ "$exit_code" != 0 ]]; then
+    rm -f -- "$view/.picked.fzf0"
+    cancel
+fi
+tr '\0' '\n' < "$view/.picked.fzf0" | sort -u > "$staged" || cancel
+rm -f -- "$view/.picked.fzf0"
+mv -- "$staged" "$picked"

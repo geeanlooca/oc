@@ -14,8 +14,10 @@ SHELL_FILES=(
     tests/test_pi.sh
     tests/test_runtime_paths.sh
     tests/test_git_identity.sh
+    tests/test_oc_view.sh
     tests/run_all.sh
     tools/git/git-identity
+    tools/view/oc-pick
 )
 
 printf '== tests/test_runtime_paths.sh ==\n'
@@ -26,6 +28,9 @@ bash tests/test_bootstrap.sh
 
 printf '== tests/test_oc.sh ==\n'
 bash tests/test_oc.sh
+
+printf '== tests/test_oc_view.sh ==\n'
+bash tests/test_oc_view.sh
 
 printf '== tests/test_pi.sh ==\n'
 bash tests/test_pi.sh
