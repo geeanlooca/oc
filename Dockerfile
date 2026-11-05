@@ -20,6 +20,7 @@ ARG UV_VERSION=latest
 #   tmux/vim        - terminal session and editor support
 #   ripgrep         - fast search for the editor
 #   fd-find         - fast file discovery (binary is fdfind; a symlink adds fd)
+#   tree            - directory listing as a tree
 #   htop/procps/less - process tools and paging
 #   openssh-client  - SSH Git remotes
 #   lazygit         - terminal Git interface
@@ -41,6 +42,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         python3-pip \
         ripgrep \
         tmux \
+        tree \
         vim \
         wget \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \

@@ -438,8 +438,8 @@ stay out of the repository. An empty `certs/` directory is valid.
 
 ## Terminal Tools
 
-The image includes tmux, Vim, ripgrep, fzf, lazygit, htop, jq, curl, fd, less,
-openssh-client, and procps. Run `lazygit` inside the container to browse and
+The image includes tmux, Vim, ripgrep, fzf, lazygit, tree, htop, jq, curl, fd,
+less, openssh-client, and procps. Run `lazygit` inside the container to browse and
 commit changes in the workspace. The checked-in tmux and Vim configurations are installed together
 with TPM, Vundle, and their declared plugins during the image build. After
 changing files under `tools/` or changing plugin declarations, run
