@@ -36,6 +36,7 @@ Plugin 'dhruvasagar/vim-zoom' " <C-w>m to toggle zoom
 Plugin 'catppuccin/vim'
 Plugin 'christoomey/vim-tmux-navigator'
 Plugin 'haya14busa/vim-poweryank'
+Plugin 'wellle/context.vim'
 " Plugin 'pedrohdz/vim-yaml-folds'
 
 call vundle#end()            " required
