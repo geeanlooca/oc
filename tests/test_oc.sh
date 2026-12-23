@@ -391,4 +391,71 @@ FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=0 env -u TMUX \
 assert_call_count 1
 assert_not_arg "ARG=--profile"
 
+# --dind selects the rootless tier for one session.
+run_oc run --dind "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=docker"
+assert_call_arg 1 "ARG=dind"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# --dind=privileged selects the privileged tier.
+run_oc run --dind=privileged "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=docker-privileged"
+assert_call_arg 1 "ARG=dind-privileged"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind-privileged:2376"
+
+# The --dind flag overrides OC_DOCKER.
+run_oc_with_docker 0 run --dind "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=docker"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# The --dind flag overrides .env.
+: > "$FAKE_LOG"
+env -u TMUX -u OC_DOCKER FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" \
+    PATH="$FAKE_BIN:$PATH" "$DOTENV_ROOT/oc" run --dind "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=docker"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# --dind works for web sessions.
+run_oc web --dind "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 2 "ARG=--service-ports"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# --dind works for view sessions.
+VIEW_REPO="$TEMP_DIR/viewrepo"
+mkdir -p "$VIEW_REPO/.ocviews/main/scratch"
+: > "$VIEW_REPO/.ocviews/main/manifest.txt"
+: > "$FAKE_LOG"
+(
+    cd "$VIEW_REPO"
+    FAKE_DOCKER_LOG="$FAKE_LOG" OC_DOCKER=0 PATH="$FAKE_BIN:$PATH" \
+        env -u TMUX "$ROOT/oc" view main --dind
+)
+assert_call_count 2
+assert_call_arg 1 "ARG=docker"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# A --dind after the workspace reaches the agent, not the launcher.
+run_oc run "$WORKSPACE" --dind
+assert_call_count 1
+assert_not_arg "ARG=--profile"
+assert_arg "ARG=--dind"
+
+# An invalid --dind value fails before Docker is called.
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=0 \
+    PATH="$FAKE_BIN:$PATH" "$ROOT/oc" run --dind=bogus "$WORKSPACE" 2> "$TEMP_DIR/stderr"; then
+    printf 'invalid --dind value was accepted\n' >&2
+    exit 1
+fi
+if [[ -e "$FAKE_LOG" ]]; then
+    printf 'docker was invoked for an invalid --dind value\n' >&2
+    exit 1
+fi
+assert_stderr_contains "OC_DOCKER"
+
 printf 'launcher tests passed\n'

@@ -19,8 +19,8 @@ COMPOSE=(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml
 usage() {
     cat >&2 <<'USAGE'
 Usage:
-  ./oc run [--tmux|--no-tmux] [workspace] [opencode arguments...]
-  ./oc web [workspace]
+  ./oc run [--tmux|--no-tmux] [--dind[=privileged]] [workspace] [opencode arguments...]
+  ./oc web [--dind[=privileged]] [workspace]
   ./oc view [options]                    # selective views, see below
   ./oc update [--full] [version]
   ./oc version
@@ -51,7 +51,10 @@ pull the base image and rebuild every layer.
 
 OC_DOCKER in .env or the environment enables a Docker sidecar for sessions:
 0 (default) disables it, 1 or rootless starts the unprivileged rootless
-daemon, and privileged starts the privileged daemon.
+daemon, and privileged starts the privileged daemon. --dind selects the
+rootless tier for one session, and --dind=privileged selects the privileged
+tier; the flag wins over OC_DOCKER and .env. View sessions accept the same
+flags after the view name.
 USAGE
 }
 
@@ -462,6 +465,8 @@ view_run() {
         case "$1" in
             --tmux) USE_TMUX=1; shift ;;
             --no-tmux) USE_TMUX=0; shift ;;
+            --dind) DOCKER_FLAG=rootless; DOCKER_FLAG_SET=1; shift ;;
+            --dind=*) DOCKER_FLAG="${1#*=}"; DOCKER_FLAG_SET=1; shift ;;
             *) break ;;
         esac
     done
@@ -856,8 +861,13 @@ WARNING
 #   1 | rootless  unprivileged rootless daemon (profile "docker")
 #   privileged    privileged daemon (profile "docker-privileged")
 docker_tier() {
-    local raw="${OC_DOCKER:-}" line
-    if [[ -z "$raw" && -f "$ROOT/.env" ]]; then
+    local raw line
+    if [[ "${DOCKER_FLAG_SET:-0}" == 1 ]]; then
+        raw="$DOCKER_FLAG"
+    else
+        raw="${OC_DOCKER:-}"
+    fi
+    if [[ -z "$raw" && "${DOCKER_FLAG_SET:-0}" != 1 && -f "$ROOT/.env" ]]; then
         line="$(grep -E '^[[:space:]]*OC_DOCKER=' "$ROOT/.env" | tail -n 1 || true)"
         if [[ -n "$line" ]]; then
             raw="${line#*=}"
@@ -895,7 +905,7 @@ run_service() {
 
     local tier sidecar="" profile="" docker_run=()
     if ! tier="$(docker_tier)"; then
-        printf 'Invalid OC_DOCKER value. Use 0 (off), 1 or rootless, or privileged.\n' >&2
+        printf 'Invalid --dind or OC_DOCKER value. Use 0 (off), 1 or rootless, or privileged.\n' >&2
         exit 2
     fi
     if [[ "$tier" != off ]]; then
@@ -947,6 +957,8 @@ case "$command" in
             case "$1" in
                 --tmux) USE_TMUX=1; shift ;;
                 --no-tmux) USE_TMUX=0; shift ;;
+                --dind) DOCKER_FLAG=rootless; DOCKER_FLAG_SET=1; shift ;;
+                --dind=*) DOCKER_FLAG="${1#*=}"; DOCKER_FLAG_SET=1; shift ;;
                 *) break ;;
             esac
         done
@@ -957,6 +969,13 @@ case "$command" in
         ;;
     web)
         shift
+        while [[ "$#" -gt 0 ]]; do
+            case "$1" in
+                --dind) DOCKER_FLAG=rootless; DOCKER_FLAG_SET=1; shift ;;
+                --dind=*) DOCKER_FLAG="${1#*=}"; DOCKER_FLAG_SET=1; shift ;;
+                *) break ;;
+            esac
+        done
         run_service opencode-web "$@"
         ;;
     view)

@@ -443,7 +443,20 @@ stay out of the repository. An empty `certs/` directory is valid.
 
 Sessions normally have no Docker daemon. Set `OC_DOCKER` in `.env` to let
 agents run `docker` commands and start throwaway services such as a database
-for integration tests. The environment value overrides the `.env` value.
+for integration tests. Pass `--dind` for one session, or `--dind=privileged`
+for the privileged tier. The flag wins over the environment value, and the
+environment value wins over `.env`.
+
+```bash
+OC_DOCKER=1 ./oc run /path/to/project
+./oc run --dind /path/to/project
+./oc web --dind /path/to/project
+./pi run --dind /path/to/project
+./oc view my-view --dind
+```
+
+The flag must come before the optional workspace path; view sessions accept
+it after the view name.
 
 | `OC_DOCKER` | Sidecar service | Tier |
 | --- | --- | --- |
