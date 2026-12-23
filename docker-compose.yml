@@ -176,9 +176,9 @@ services:
     environment:
       DOCKER_TLS_CERTDIR: /certs
       # The daemon regenerates its server certificate on each start from the
-      # CA in the certs volume. This SAN matches the service name used in
-      # DOCKER_HOST.
-      DOCKER_TLS_SAN: dind
+      # CA in the certs volume. This SAN entry matches the service name used in
+      # DOCKER_HOST. Entries need a DNS: or IP: type prefix.
+      DOCKER_TLS_SAN: DNS:dind
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
@@ -206,7 +206,7 @@ services:
     privileged: true
     environment:
       DOCKER_TLS_CERTDIR: /certs
-      DOCKER_TLS_SAN: dind-privileged
+      DOCKER_TLS_SAN: DNS:dind-privileged
     volumes:
       - dind_certs:/certs
       - dind_privileged_data:/var/lib/docker
