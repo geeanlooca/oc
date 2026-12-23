@@ -15,9 +15,17 @@ cat > "$FAKE_BIN/docker" <<'FAKE_DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
 {
+    printf 'CALL\n'
     printf 'WORKSPACE=%s\n' "${WORKSPACE-}"
     printf 'ARG=%s\n' "$@"
-} > "$FAKE_DOCKER_LOG"
+} >> "$FAKE_DOCKER_LOG"
+if [[ -n "${FAKE_DOCKER_FAIL_ARG:-}" ]]; then
+    for arg in "$@"; do
+        if [[ "$arg" == "$FAKE_DOCKER_FAIL_ARG" ]]; then
+            exit 1
+        fi
+    done
+fi
 FAKE_DOCKER
 chmod +x "$FAKE_BIN/docker"
 
@@ -65,14 +73,45 @@ assert_arg_prefix() {
     fi
 }
 
+call_args() {
+    local call="$1"
+    awk -v call="$call" '/^CALL$/{n++; next} n==call' "$FAKE_LOG"
+}
+
+assert_call_arg() {
+    local call="$1" expected="$2"
+    if ! call_args "$call" | grep -Fxq -- "$expected"; then
+        printf 'missing argument in call %s: %s\n' "$call" "$expected" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
+assert_call_count() {
+    local expected="$1" actual
+    actual="$(grep -c '^CALL$' "$FAKE_LOG" || true)"
+    if [[ "$actual" != "$expected" ]]; then
+        printf 'expected %s docker call(s), saw %s\n' "$expected" "$actual" >&2
+        cat "$FAKE_LOG" >&2
+        exit 1
+    fi
+}
+
 run_pi() {
     : > "$FAKE_LOG"
-    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=0 env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
 }
 
 run_pi_in_tmux() {
     : > "$FAKE_LOG"
-    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=0 TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
+}
+
+run_pi_with_docker() {
+    local tier="$1"
+    shift
+    : > "$FAKE_LOG"
+    FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER="$tier" env -u TMUX PATH="$FAKE_BIN:$PATH" "$ROOT/pi" "$@"
 }
 
 run_pi_in_tmux_with_clipboard() {
@@ -81,7 +120,7 @@ run_pi_in_tmux_with_clipboard() {
     shift 2
     : > "$FAKE_LOG"
     FAKE_DOCKER_LOG="$FAKE_LOG" FAKE_SET_CLIPBOARD="$setting" \
-        FAKE_ALLOW_PASSTHROUGH="$passthrough" WORKSPACE="$WORKSPACE" \
+        FAKE_ALLOW_PASSTHROUGH="$passthrough" WORKSPACE="$WORKSPACE" OC_DOCKER=0 \
         TMUX="/tmp/tmux-1000/default,123,0" PATH="$FAKE_BIN:$PATH" \
         "$ROOT/pi" "$@" 2> "$TEMP_DIR/stderr"
 }
@@ -108,7 +147,7 @@ run_linked_pi_from_workspace() {
     : > "$FAKE_LOG"
     (
         cd "$WORKSPACE"
-        FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" PATH="$FAKE_BIN:$PATH" "$SYMLINK" "$@"
+        FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=0 PATH="$FAKE_BIN:$PATH" "$SYMLINK" "$@"
     )
 }
 
@@ -116,7 +155,7 @@ run_linked_pi_without_workspace() {
     : > "$FAKE_LOG"
     (
         cd "$WORKSPACE"
-        FAKE_DOCKER_LOG="$FAKE_LOG" PATH="$FAKE_BIN:$PATH" env -u WORKSPACE "$SYMLINK" "$@"
+        FAKE_DOCKER_LOG="$FAKE_LOG" OC_DOCKER=0 PATH="$FAKE_BIN:$PATH" env -u WORKSPACE "$SYMLINK" "$@"
     )
 }
 
@@ -235,5 +274,88 @@ if [[ -e "$FAKE_LOG" ]]; then
     printf 'docker was invoked for an unknown update flag\n' >&2
     exit 1
 fi
+
+# OC_DOCKER=0 (the default) must not start a Docker sidecar.
+run_pi run "$WORKSPACE"
+assert_call_count 1
+assert_not_arg "ARG=--profile"
+assert_not_arg "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# OC_DOCKER=1 starts the rootless sidecar and points the session at it.
+run_pi_with_docker 1 run "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=--profile"
+assert_call_arg 1 "ARG=docker"
+assert_call_arg 1 "ARG=up"
+assert_call_arg 1 "ARG=-d"
+assert_call_arg 1 "ARG=--wait"
+assert_call_arg 1 "ARG=dind"
+assert_call_arg 2 "ARG=run"
+assert_call_arg 2 "ARG=--rm"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+assert_call_arg 2 "ARG=DOCKER_TLS_VERIFY=1"
+assert_call_arg 2 "ARG=DOCKER_CERT_PATH=/dind-certs/client"
+assert_call_arg 2 "ARG=pi-session"
+
+# OC_DOCKER=rootless selects the same tier as 1.
+run_pi_with_docker rootless run "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=dind"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# OC_DOCKER=privileged selects the privileged sidecar profile and service.
+run_pi_with_docker privileged run "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=--profile"
+assert_call_arg 1 "ARG=docker-privileged"
+assert_call_arg 1 "ARG=dind-privileged"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind-privileged:2376"
+
+# Non-tmux sessions receive the Docker environment too.
+run_pi_with_docker 1 run --no-tmux "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind:2376"
+
+# An invalid OC_DOCKER value fails before Docker is called.
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=bogus PATH="$FAKE_BIN:$PATH" \
+    "$ROOT/pi" run "$WORKSPACE" 2> "$TEMP_DIR/stderr"; then
+    printf 'invalid OC_DOCKER value was accepted\n' >&2
+    exit 1
+fi
+if [[ -e "$FAKE_LOG" ]]; then
+    printf 'docker was invoked for an invalid OC_DOCKER value\n' >&2
+    exit 1
+fi
+assert_stderr_contains "OC_DOCKER"
+
+# A failed sidecar start stops the session before compose run.
+rm -f "$FAKE_LOG"
+if FAKE_DOCKER_LOG="$FAKE_LOG" FAKE_DOCKER_FAIL_ARG="--wait" WORKSPACE="$WORKSPACE" \
+    OC_DOCKER=1 PATH="$FAKE_BIN:$PATH" "$ROOT/pi" run "$WORKSPACE" 2> "$TEMP_DIR/stderr"; then
+    printf 'failed sidecar start was accepted\n' >&2
+    exit 1
+fi
+assert_call_count 1
+assert_call_arg 1 "ARG=dind"
+assert_stderr_contains "failed to start"
+
+# OC_DOCKER is read from the repository .env; the environment wins.
+DOTENV_ROOT="$TEMP_DIR/dotenv"
+mkdir -p "$DOTENV_ROOT"
+cp "$ROOT/pi" "$DOTENV_ROOT/pi"
+printf 'OC_DOCKER=privileged\n' > "$DOTENV_ROOT/.env"
+: > "$FAKE_LOG"
+env -u TMUX -u OC_DOCKER FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" \
+    PATH="$FAKE_BIN:$PATH" "$DOTENV_ROOT/pi" run "$WORKSPACE"
+assert_call_count 2
+assert_call_arg 1 "ARG=docker-privileged"
+assert_call_arg 2 "ARG=DOCKER_HOST=tcp://dind-privileged:2376"
+
+: > "$FAKE_LOG"
+FAKE_DOCKER_LOG="$FAKE_LOG" WORKSPACE="$WORKSPACE" OC_DOCKER=0 env -u TMUX \
+    PATH="$FAKE_BIN:$PATH" "$DOTENV_ROOT/pi" run "$WORKSPACE"
+assert_call_count 1
+assert_not_arg "ARG=--profile"
 
 printf 'pi launcher tests passed\n'

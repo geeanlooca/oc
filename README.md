@@ -391,6 +391,9 @@ Rebuilding the image is the persistent upgrade operation.
 | `opencode_cache_v2` | Docker named volume | Plugin downloads and OpenCode cache data |
 | `pi_data` | Docker named volume | Pi auth, sessions, and installed packages |
 | `uv_cache` | Docker named volume | Python package cache for `uv`, shared by both agents |
+| `dind_certs` | Docker named volume | TLS material for the optional Docker sidecar |
+| `dind_rootless_data` | Docker named volume | Rootless Docker sidecar image store |
+| `dind_privileged_data` | Docker named volume | Privileged Docker sidecar image store |
 | `oc-box:local` | Docker image | OpenCode, Pi, and system tools |
 | Session container | Disposable | Temporary process filesystem; removed by `--rm` |
 
@@ -410,8 +413,8 @@ docker compose down -v
 ```
 
 This is destructive. It removes all named volumes, including the legacy V1
-volumes and `uv_cache`, but it does not remove the host workspace or the files
-under `config/opencode/` and `config/pi/`.
+volumes, `uv_cache`, and the Docker sidecar volumes, but it does not remove the
+host workspace or the files under `config/opencode/` and `config/pi/`.
 
 ## Container Boundary
 
@@ -436,10 +439,81 @@ files in `certs/` and run `./oc update` so the build installs them. The
 directory is ignored by Git except for `certs/.gitkeep`, so local certificates
 stay out of the repository. An empty `certs/` directory is valid.
 
+## Docker inside a session
+
+Sessions normally have no Docker daemon. Set `OC_DOCKER` in `.env` to let
+agents run `docker` commands and start throwaway services such as a database
+for integration tests. The environment value overrides the `.env` value.
+
+| `OC_DOCKER` | Sidecar service | Tier |
+| --- | --- | --- |
+| `0` (default) | none | No Docker daemon |
+| `1` or `rootless` | `dind` | Unprivileged rootless daemon |
+| `privileged` | `dind-privileged` | Privileged daemon |
+
+With `OC_DOCKER` set, `./oc run`, `./oc web`, and `./pi run` start the selected
+sidecar, wait for its healthcheck, and pass `DOCKER_HOST`,
+`DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH` to the session. The daemon listens
+with TLS on the Compose network only. The Docker CLI, `docker compose`,
+Buildx, and testcontainers work without more setup.
+
+To publish a port of an inner container, use `-p` as usual. The port binds to
+the sidecar's interface, so the session reaches it at `tcp://dind:<port>` or
+`tcp://dind-privileged:<port>`. Image layers persist in the per-tier named
+volumes, so a pulled image such as `postgres:17` stays warm across sessions.
+
+Stop the sidecar or clean its images with Compose:
+
+```bash
+docker compose --profile docker down
+docker compose --profile docker exec dind docker system prune -af
+```
+
+Use `--profile docker-privileged` for the privileged tier. `docker compose down
+-v` also removes the sidecar image stores and TLS material.
+
+### Rootless tier
+
+The rootless daemon runs as the unprivileged `rootless` user inside a user
+namespace. The agent gains no host-root capability. The sidecar needs these
+host settings:
+
+- Unprivileged user namespaces enabled. The daemon refuses to start when
+  `/proc/sys/kernel/unprivileged_userns_clone` is `0` or
+  `/proc/sys/user/max_user_namespaces` is `0`.
+- `/dev/net/tun` for slirp4netns networking and `/dev/fuse` for fuse-overlayfs
+  storage, visible to the host Docker daemon.
+- `seccomp`, AppArmor, and system paths unconfined for the sidecar container
+  only (`security_opt` in `docker-compose.yml`), because nested containers
+  need mount and namespace syscalls.
+
+Limits that come with the rootless tier:
+
+- Inner containers do not get enforced memory or CPU limits. The daemon has no
+  cgroup delegation, so `docker run --memory` and similar caps do not bind.
+- Networking goes through slirp4netns and storage falls back to fuse-overlayfs.
+  Both are correct but slower than native Docker. Use the privileged tier for
+  throughput or capacity comparisons.
+- AppArmor confinement of inner containers is not supported in rootless mode.
+
+### Privileged tier
+
+`OC_DOCKER=privileged` runs the standard `dind` image with `privileged: true`.
+It gives full fidelity: enforced resource limits on inner containers, native
+overlay2 storage, and fast networking.
+
+WARNING: the daemon API can start privileged inner containers, which is
+host-root capability for an agent that can reach it. TLS protects the daemon
+from other containers, not from the agent. Enable this tier only when a task
+needs the extra fidelity.
+
 ## Terminal Tools
 
 The image includes tmux, Vim, ripgrep, fzf, lazygit, tree, htop, jq, curl, fd,
-less, openssh-client, and procps. Run `lazygit` inside the container to browse and
+less, openssh-client, and procps. It also includes the Docker CLI, the Buildx
+plugin, and the Compose plugin; the daemon is optional and runs in a sidecar
+container, see [Docker inside a session](#docker-inside-a-session). Run
+`lazygit` inside the container to browse and
 commit changes in the workspace. The checked-in tmux and Vim configurations are installed together
 with TPM, Vundle, and their declared plugins during the image build. After
 changing files under `tools/` or changing plugin declarations, run
@@ -485,10 +559,12 @@ bash -n bootstrap oc pi tests/test_bootstrap.sh tests/test_oc.sh tests/test_pi.s
 git diff --check
 ```
 
-With Docker available, validate the rendered Compose file and image:
+With Docker available, validate the rendered Compose files and image:
 
 ```bash
 docker compose config
+docker compose --profile docker config
+docker compose --profile docker-privileged config
 ./oc update
 ./oc version
 ./pi version
@@ -619,3 +695,20 @@ printf '\033]52;c;%s\007' "$(printf hello | base64)"  # then paste: hello
 
 The host terminal must support OSC 52 (Windows Terminal does since v1.2;
 VTE-based terminals such as GNOME Terminal do not).
+
+### The rootless Docker sidecar fails to start
+
+Check the daemon log:
+
+```bash
+docker compose --profile docker logs dind
+```
+
+Common causes:
+
+- `kernel.unprivileged_userns_clone` is `0` or `user.max_user_namespaces` is
+  `0`. Enable unprivileged user namespaces on the host.
+- `/dev/net/tun` or `/dev/fuse` is missing in the host Docker environment.
+- A host sandbox blocks `rootlesskit`. Ubuntu 24.04 and newer restrict
+  unprivileged user namespaces by default. Install a `rootlesskit` AppArmor
+  profile or use `OC_DOCKER=privileged` in `.env`.

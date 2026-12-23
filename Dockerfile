@@ -16,6 +16,8 @@ ARG UV_VERSION=latest
 # Install system and CLI tools. BuildKit cache mounts keep downloaded packages
 # out of the image and reusable when this layer must rebuild.
 #   ca-certificates - needed for update-ca-certificates
+#   docker-*        - Docker client, buildx, and compose CLI plugins for
+#                     sessions; the daemon is an optional sidecar
 #   git             - agent file watching and context
 #   tmux/vim        - terminal session and editor support
 #   ripgrep         - fast search for the editor
@@ -30,6 +32,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
+        docker-buildx \
+        docker-cli \
+        docker-compose \
         fd-find \
         git \
         htop \

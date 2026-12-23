@@ -77,6 +77,10 @@ When Docker is available, also run `docker compose config`. For Dockerfile,
 Compose, or image changes, build and run `./oc version` and `./pi version` when
 practical. Do not claim Docker checks passed if Docker is unavailable.
 
+When `OC_DOCKER` is set in `.env`, a session gets a Docker daemon sidecar and
+can run `docker compose config`, image builds, and throwaway service containers
+from inside the container. See "Docker inside a session" in `README.md`.
+
 ## Change Conventions
 
 - Keep changes small and focused. Prefer straightforward Bash and Compose over

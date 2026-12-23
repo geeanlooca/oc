@@ -61,6 +61,11 @@ x-opencode-base: &opencode-base
     # Python package cache for uv, shared by both agents.
     - uv_cache:/home/node/.cache/uv
 
+    # TLS client certificates for the optional Docker sidecar. Empty while
+    # OC_DOCKER is off. The launcher sets DOCKER_CERT_PATH=/dind-certs/client
+    # and DOCKER_HOST when it enables a sidecar.
+    - dind_certs:/dind-certs:ro
+
     # Pi auth, sessions, and installed packages. Unused by OpenCode.
     - pi_data:/home/node/.pi
 
@@ -152,6 +157,66 @@ services:
     tty: true
     command: pi-session
 
+  # Optional Docker daemon sidecar for sessions, selected by OC_DOCKER in
+  # .env. ./oc run, ./oc web, and ./pi run start the sidecar, wait for its
+  # healthcheck, then point the session at it with DOCKER_HOST,
+  # DOCKER_TLS_VERIFY, and DOCKER_CERT_PATH. The docker CLI, docker compose,
+  # and testcontainers need no more setup.
+  #
+  # Rootless tier (default, OC_DOCKER=1 or rootless). The daemon runs as the
+  # unprivileged "rootless" user in a user namespace, so the agent gains no
+  # host-root capability. seccomp, AppArmor, and system paths are unconfined
+  # for this sidecar only because nested containers need mount and namespace
+  # syscalls. The host must allow unprivileged user namespaces and provide
+  # /dev/net/tun and /dev/fuse. Inner containers cannot rely on memory or CPU
+  # limits (no cgroup delegation), and their network goes through slirp4netns.
+  dind:
+    image: docker:${DIND_VERSION:-29}-dind-rootless
+    profiles: ["docker"]
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      # The daemon regenerates its server certificate on each start from the
+      # CA in the certs volume. This SAN matches the service name used in
+      # DOCKER_HOST.
+      DOCKER_TLS_SAN: dind
+    security_opt:
+      - seccomp:unconfined
+      - apparmor:unconfined
+      - systempaths=unconfined
+    devices:
+      - /dev/net/tun
+      - /dev/fuse
+    volumes:
+      - dind_certs:/certs
+      - dind_rootless_data:/home/rootless/.local/share/docker
+    healthcheck:
+      test: ["CMD-SHELL", "DOCKER_HOST=tcp://127.0.0.1:2376 DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH=/certs/client docker info >/dev/null 2>&1"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+      start_period: 5s
+
+  # Privileged tier (OC_DOCKER=privileged). Full fidelity: resource limits on
+  # inner containers, native overlay2 storage, and fast networking. The cost
+  # is real: the daemon API can start privileged inner containers, which is
+  # host-root capability for the agent. Read the README before you enable it.
+  dind-privileged:
+    image: docker:${DIND_VERSION:-29}-dind
+    profiles: ["docker-privileged"]
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: dind-privileged
+    volumes:
+      - dind_certs:/certs
+      - dind_privileged_data:/var/lib/docker
+    healthcheck:
+      test: ["CMD-SHELL", "DOCKER_HOST=tcp://127.0.0.1:2376 DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH=/certs/client docker info >/dev/null 2>&1"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+      start_period: 5s
+
 volumes:
   # Current V2 volumes.
   opencode_data_v2:
@@ -166,6 +231,14 @@ volumes:
 
   # Python package cache for uv, shared by both agents.
   uv_cache:
+
+  # Optional Docker sidecar image stores, one per tier, so pulled images stay
+  # warm across disposable sessions.
+  dind_rootless_data:
+  dind_privileged_data:
+
+  # TLS material shared by the active Docker sidecar and the session.
+  dind_certs:
 
   # Legacy V1 volumes. No longer mounted; kept declared so existing V1 data is
   # preserved for rollback. Remove them once you no longer need it.

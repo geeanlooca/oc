@@ -29,6 +29,10 @@ set in the caller's environment. Pass --no-tmux to always run Pi directly, or
 
 "update" refreshes the agent tools with cached system layers. Pass --full to
 pull the base image and rebuild every layer.
+
+OC_DOCKER in .env or the environment enables a Docker sidecar for sessions:
+0 (default) disables it, 1 or rootless starts the unprivileged rootless
+daemon, and privileged starts the privileged daemon.
 USAGE
 }
 
@@ -74,6 +78,34 @@ Add these lines to your tmux configuration to keep the settings:
 WARNING
 }
 
+# OC_DOCKER in the environment or the repository .env selects the optional
+# Docker sidecar for sessions:
+#   0 (default)   no sidecar
+#   1 | rootless  unprivileged rootless daemon (profile "docker")
+#   privileged    privileged daemon (profile "docker-privileged")
+docker_tier() {
+    local raw="${OC_DOCKER:-}" line
+    if [[ -z "$raw" && -f "$ROOT/.env" ]]; then
+        line="$(grep -E '^[[:space:]]*OC_DOCKER=' "$ROOT/.env" | tail -n 1 || true)"
+        if [[ -n "$line" ]]; then
+            raw="${line#*=}"
+            raw="${raw%%#*}"
+            raw="${raw#"${raw%%[![:space:]]*}"}"
+            raw="${raw%"${raw##*[![:space:]]}"}"
+            raw="${raw#\"}"
+            raw="${raw%\"}"
+            raw="${raw#\'}"
+            raw="${raw%\'}"
+        fi
+    fi
+    case "$raw" in
+        "" | 0) printf 'off\n' ;;
+        1 | rootless) printf 'rootless\n' ;;
+        privileged) printf 'privileged\n' ;;
+        *) return 1 ;;
+    esac
+}
+
 run_service() {
     local service="$1"
     shift
@@ -88,13 +120,40 @@ run_service() {
     resolved_workspace="$(resolve_workspace "$workspace_arg")"
     export WORKSPACE="$resolved_workspace"
 
+    local tier sidecar="" profile="" docker_run=()
+    if ! tier="$(docker_tier)"; then
+        printf 'Invalid OC_DOCKER value. Use 0 (off), 1 or rootless, or privileged.\n' >&2
+        exit 2
+    fi
+    if [[ "$tier" != off ]]; then
+        case "$tier" in
+            rootless)
+                sidecar=dind
+                profile=docker
+                ;;
+            privileged)
+                sidecar=dind-privileged
+                profile=docker-privileged
+                ;;
+        esac
+        printf 'Starting Docker sidecar (%s)...\n' "$tier" >&2
+        if ! "${COMPOSE[@]}" --profile "$profile" up -d --wait "$sidecar"; then
+            printf 'Docker sidecar failed to start: %s\n' "$sidecar" >&2
+            if [[ "$tier" == rootless ]]; then
+                printf 'If this host blocks unprivileged user namespaces, use OC_DOCKER=privileged in .env instead.\n' >&2
+            fi
+            exit 1
+        fi
+        docker_run=(-e "DOCKER_HOST=tcp://$sidecar:2376" -e "DOCKER_TLS_VERIFY=1" -e "DOCKER_CERT_PATH=/dind-certs/client")
+    fi
+
     if [[ "$service" == pi ]]; then
         if [[ "${USE_TMUX:-1}" == 1 ]]; then
-            exec "${COMPOSE[@]}" run --rm "$service" pi-session "$@"
+            exec "${COMPOSE[@]}" run --rm ${docker_run[@]+"${docker_run[@]}"} "$service" pi-session "$@"
         fi
-        exec "${COMPOSE[@]}" run --rm "$service" pi "$@"
+        exec "${COMPOSE[@]}" run --rm ${docker_run[@]+"${docker_run[@]}"} "$service" pi "$@"
     fi
-    exec "${COMPOSE[@]}" run --rm "$service" "$@"
+    exec "${COMPOSE[@]}" run --rm ${docker_run[@]+"${docker_run[@]}"} "$service" "$@"
 }
 
 if [[ "$#" -eq 0 ]]; then
